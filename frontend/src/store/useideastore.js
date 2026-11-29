@@ -1,23 +1,15 @@
 import { create } from 'zustand'
 import { requestIdeas, requestCombination } from '../services/api'
+import { restoreTopicHistory } from '../utils/topicHistory'
 
 const historyKey = 'idea-note:topic-history:v1'
 
 function loadHistory() {
   if (typeof window === 'undefined') return {}
   try {
-    const saved = JSON.parse(window.localStorage.getItem(historyKey))
-    if (!Array.isArray(saved?.history)) return {}
-    const active = saved.history.find((board) => board.id === saved.activeBoardId)
-    return {
-      history: saved.history,
-      activeBoardId: active?.id ?? null,
-      topic: active?.topic ?? '',
-      ideas: active?.ideas ?? [],
-      positions: active?.positions ?? {},
-    }
+    return restoreTopicHistory(window.localStorage.getItem(historyKey))
   } catch {
-    return {}
+    return { historyLoadFailed: true }
   }
 }
 
@@ -61,6 +53,7 @@ export const useIdeaStore = create((set, get) => ({
   history: [],
   activeBoardId: null,
   historySaveFailed: false,
+  historyLoadFailed: false,
   ...loadHistory(),
   isGenerating: false,
   isCombining: false,
@@ -106,8 +99,11 @@ export const useIdeaStore = create((set, get) => ({
       const result = await requestIdeas(params)
       if (!Array.isArray(result?.ideas) || !result.ideas.length) throw new Error('INVALID_RESPONSE')
       set((state) => {
+        const usedIds = new Set(state.history.map(board => board.id))
+        let boardId = state.history.length + 1
+        while (usedIds.has(boardId)) boardId += 1
         const board = {
-          id: state.history.length + 1,
+          id: boardId,
           topic: params.keyword.trim(),
           createdAt: new Date().toISOString(),
           ideas: normalize(result.ideas),

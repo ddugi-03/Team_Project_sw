@@ -26,6 +26,7 @@ export default function TopicHistory() {
   const openBoard = useIdeaStore((state) => state.openBoard)
   const busy = useIdeaStore((state) => state.isGenerating || state.isCombining)
   const saveFailed = useIdeaStore((state) => state.historySaveFailed)
+  const loadFailed = useIdeaStore((state) => state.historyLoadFailed)
   const [today, setToday] = useState(() => new Date().toDateString())
 
   useEffect(() => {
@@ -65,6 +66,7 @@ export default function TopicHistory() {
         </ul>
       )}
       {saveFailed && <p role="status">브라우저에 변경 사항을 저장하지 못했습니다.</p>}
+      {loadFailed && <p role="status">일부 저장 기록을 불러오지 못했습니다. 정상 기록은 계속 사용할 수 있습니다.</p>}
     </nav>
   )
 }

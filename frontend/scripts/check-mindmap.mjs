@@ -57,7 +57,7 @@ try {
   assert.equal(store.getState().selectedIds.length, 6)
   store.getState().toggleIdea(items[6].id)
   respond = () => new Promise((resolve) => { release = resolve })
-  const combining = store.getState().combineIdeas()
+  const combining = store.getState().combineIdeas('  학교에서 사용하도록 결합  ')
   assert.equal(store.getState().isCombining, true)
   const previousPositions = store.getState().positions
   store.getState().moveCard(items[0].id, { x: 10, y: 10 })
@@ -68,7 +68,7 @@ try {
   assert.equal(requests.length, 2)
   release({ ideas: [{ id: 'server-combined', title: '결합 결과', description: '결합 설명', tags: [], parent_ids: items.map((item) => item.id) }] })
   await combining
-  assert.deepEqual(requests[1], { url: '/api/v1/combine', body: { selected_ideas: items.map((item) => ({ ...item, parent_ids: [] })) } })
+  assert.deepEqual(requests[1], { url: '/api/v1/combine', body: { selected_ideas: items.map((item) => ({ ...item, parent_ids: [] })), direction: '학교에서 사용하도록 결합' } })
   assert.equal(store.getState().ideas.length, 8)
   assert.deepEqual(store.getState().ideas.at(-1).parentIds, items.map((item) => item.id))
   assert.equal(store.getState().ideas.at(-1).id, 'server-combined')
