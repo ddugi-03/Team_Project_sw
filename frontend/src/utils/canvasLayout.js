@@ -47,10 +47,21 @@ export function layoutIdeas(ideas, positions = {}) {
     ...positions.topic,
     manualPosition: Boolean(positions.topic),
   }
+  const cards = [center, ...nodes]
+  const left = Math.min(...cards.map((card) => card.x))
+  const topEdge = Math.min(...cards.map((card) => card.y))
+  const right = Math.max(...cards.map((card) => card.x)) + cardWidth
+  const bottom = Math.max(...cards.map((card) => card.y)) + cardHeight
   return {
     nodes, center,
-    boardWidth: Math.max(1100, ...[center, ...nodes].map((node) => node.x + cardWidth + padding)),
-    boardHeight: Math.max(600, ...[center, ...nodes].map((node) => node.y + cardHeight + padding)),
+    contentBounds: {
+      centerX: (left + right) / 2,
+      centerY: (topEdge + bottom) / 2,
+      width: right - left,
+      height: bottom - topEdge,
+    },
+    boardWidth: Math.max(1100, right + padding),
+    boardHeight: Math.max(600, bottom + padding),
   }
 }
 

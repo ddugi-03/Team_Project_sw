@@ -34,6 +34,10 @@ function checkRenderedPath(path, cards) {
 }
 
 const initial = Array.from({ length: 7 }, (_, index) => ({ id: `idea-${index}` }))
+const smallBoard = layoutIdeas(initial.slice(0, 1))
+assert.deepEqual(smallBoard.contentBounds, { centerX: 340, centerY: 200, width: 584, height: 208 })
+const movedBoard = layoutIdeas(initial.slice(0, 1), { 'idea-0': { x: 900, y: 400 } })
+assert.deepEqual(movedBoard.contentBounds, { centerX: 588, centerY: 352, width: 1080, height: 512 })
 const ideas = [
   ...initial,
   { id: 'ab', parentIds: ['idea-0', 'idea-1'] },

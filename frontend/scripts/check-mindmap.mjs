@@ -13,11 +13,23 @@ axios.defaults.adapter = async (config) => {
   return { data: await respond(), status: 200, statusText: 'OK', headers: {}, config }
 }
 const server = await createServer({ mode: 'development', server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom' })
+const savedHistory = new Map()
+globalThis.window = Object.assign(new EventTarget(), {
+  localStorage: {
+    getItem: (key) => savedHistory.get(key) ?? null,
+    setItem: (key, value) => savedHistory.set(key, value),
+  },
+})
 try {
   const { useIdeaStore: store } = await server.ssrLoadModule('/src/store/useideastore.js')
   const { default: App } = await server.ssrLoadModule('/src/App.jsx')
   assert.deepEqual(store.getState().ideas, [])
-  assert.ok(renderToString(createElement(App)).includes('주제를 입력하면'))
+  const initialMarkup = renderToString(createElement(App))
+  assert.ok(initialMarkup.includes('주제를 입력하면'))
+  assert.match(initialMarkup, /새 주제<\/h2>.*<nav[^>]*aria-labelledby="topic-history-heading"/)
+  assert.match(initialMarkup, /aria-label="현재 배율">100(?:<!-- -->)?%<\/output>/)
+  const gridSpacing = Number(initialMarkup.match(/--grid-spacing:([\d.]+)px/)?.[1])
+  assert.ok(Math.abs(gridSpacing - 24 * 0.7) < 0.001)
   const items = Array.from({ length: 7 }, (_, i) => ({ id: `server-${i}`, title: `테스트 ${i}`, description: `설명 ${i}`, tags: [] }))
   let release
   respond = () => new Promise((resolve) => { release = resolve })
@@ -27,6 +39,7 @@ try {
   assert.equal(requests.length, 1)
   release({ ideas: items })
   await pending
+  const firstBoardId = store.getState().activeBoardId
   assert.equal(store.getState().isGenerating, false)
   assert.deepEqual(requests[0], { url: '/api/v1/generate', body: { keyword: '교육', category: '교육', count: 7 } })
   store.getState().moveCard(items[0].id, { x: 900, y: 120 })
@@ -101,8 +114,32 @@ try {
   assert.deepEqual(store.getState().positions, {})
   assert.equal(store.getState().ideas.length, 2)
   assert.deepEqual(store.getState().selectedIds, [])
+  const secondBoardId = store.getState().activeBoardId
+  assert.deepEqual(store.getState().history.map((board) => board.topic), ['새 주제', '교육'])
+  const createdAt = store.getState().history.map((board) => board.createdAt)
+  for (const timestamp of createdAt) {
+    assert.equal(new Date(timestamp).toISOString(), timestamp)
+  }
+  store.getState().toggleIdea(items[0].id)
+  store.getState().openBoard(firstBoardId)
+  assert.deepEqual(store.getState().selectedIds, [])
+  assert.equal(store.getState().ideas.at(-1).id, 'server-recombined')
+  assert.deepEqual(store.getState().positions[items[0].id], { x: 900, y: 120 })
+  store.getState().resetPositions()
+  window.dispatchEvent(new Event('pagehide'))
+
+  const { useIdeaStore: reloaded } = await server.ssrLoadModule('/src/store/useideastore.js?reload')
+  assert.notEqual(reloaded, store)
+  assert.equal(reloaded.getState().activeBoardId, firstBoardId)
+  assert.deepEqual(reloaded.getState().history.map((board) => board.createdAt), createdAt)
+  assert.equal(reloaded.getState().ideas.at(-1).id, 'server-recombined')
+  assert.deepEqual(reloaded.getState().positions, {})
+  reloaded.getState().openBoard(secondBoardId)
+  assert.equal(reloaded.getState().ideas.length, 2)
   console.log('PASS: API 계약, 다중 선택·재결합, 중복 요청 차단, 로딩 상태, 타임아웃·오류 알림, 실패 시 카드·선택 보존')
+  console.log('PASS: 새 주제 기록, 보드 전환 및 선택 초기화, 카드 배치 복원, 새로고침 후 기록·보드 복원')
 } finally {
+  delete globalThis.window
   axios.defaults.adapter = originalAdapter
   await server.close()
 }

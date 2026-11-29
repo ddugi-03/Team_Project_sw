@@ -10,7 +10,8 @@ export const requestIdeas = async (params) => {
   return data
 }
 
-export const requestCombination = async (ideas) => {
+export const requestCombination = async (ideas, direction) => {
+  const condition = direction?.trim()
   const { data } = await api.post('/api/v1/combine', {
     selected_ideas: ideas.map((idea) => ({
       id: idea.id,
@@ -19,6 +20,7 @@ export const requestCombination = async (ideas) => {
       tags: idea.tags,
       parent_ids: idea.parent_ids || idea.parentIds || [],
     })),
+    ...(condition ? { direction: condition } : {}),
     ...(import.meta.env.VITE_DEMO_MODE === 'true' ? { count: 1 } : {}),
   })
   return data
