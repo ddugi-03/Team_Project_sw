@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import Field, model_validator
 
 from app.schemas.board import BoardModel, BoardIdea
+from app.services.ai_service import format_embedding_text
 from app.services.similarity import VectorCache, compare_vectors
 
 router = APIRouter(tags=["similarity"])
@@ -50,7 +51,7 @@ class OllamaEmbeddings:
     def __init__(self, model, base_url):
         self.model = model
         self.base_url = base_url.rstrip('/')
-        self.namespace = ("ollama", self.base_url, model, "title-description-v1")
+        self.namespace = ("ollama", self.base_url, model, "title-description-labels-500-v2")
 
     async def embed(self, texts):
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -82,7 +83,7 @@ async def similarity(request: SimilarityRequest, provider=Depends(get_embedding_
         return SimilarityResponse(**base, status='no_candidates')
     if provider is None:
         return SimilarityResponse(**base, status='unavailable', error_code='EMBEDDING_NOT_CONFIGURED')
-    texts = [f'{idea.title}\n{idea.description}' for idea in [request.target, *candidates]]
+    texts = [format_embedding_text(idea.title, idea.description) for idea in [request.target, *candidates]]
     try:
         scores = await compare_vectors(texts, provider, cache)
     except (httpx.HTTPError, ValueError, TypeError, OverflowError):

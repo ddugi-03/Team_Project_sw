@@ -87,6 +87,9 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual(response.json()["status"], "error")
 
 
+from app.core.ai_retry import AITimeoutException, AIModelServerException
+
+
 class TransportTests(unittest.IsolatedAsyncioTestCase):
     async def invoke(self, handler):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -99,12 +102,12 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             async def handler(request):
                 raise exception("failed", request=request)
             with self.subTest(exception=exception):
-                with self.assertRaises(OllamaConnectionException) as caught:
+                with self.assertRaises(OllamaConnectionException if exception is httpx.ConnectError else AITimeoutException) as caught:
                     await self.invoke(handler)
                 self.assertIsInstance(caught.exception.__cause__, exception)
 
     async def test_http_status_error_is_mapped(self):
-        with self.assertRaises(OllamaConnectionException):
+        with self.assertRaises(AIModelServerException):
             await self.invoke(lambda request: httpx.Response(503, json={"error": "unavailable"}))
 
     async def test_invalid_response_is_parse_error(self):

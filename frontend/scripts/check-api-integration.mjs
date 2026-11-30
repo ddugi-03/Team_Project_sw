@@ -40,6 +40,17 @@ try {
   assert.equal(store.getState().notice.type, 'success')
   console.log('PASS: 실제 FastAPI 계약으로 프론트 생성 → 결합 → 재결합 및 부모 관계 검증 (AI만 모킹)')
 
+  const { checkIdeaSimilarity } = await server.ssrLoadModule('/src/utils/checkIdeaSimilarity.js')
+  const compared = await new Promise((resolve) => checkIdeaSimilarity(store.getState().ideas, resolve))
+  assert.ok(compared instanceof Map)
+  assert.ok(compared.size > 0)
+  const sourceIds = [first.id, second.id]
+  await store.getState().combineIdeas(undefined, sourceIds, {
+    overlap_point: combined.description, new_situation: '학교 시설 운영',
+  })
+  assert.deepEqual(store.getState().ideas.at(-1).parentIds, sourceIds)
+  console.log('PASS: 실제 FastAPI 계약으로 임베딩 패널 검사·새 조건 재조합 (생성·임베딩 모델만 모킹)')
+
   const fixtureUrl = new URL('../../docs/examples/board-v1.json', import.meta.url)
   const fixture = JSON.parse(await readFile(fixtureUrl, 'utf8'))
   const { restoreBoard, activeBoardId, topic, ideas, positions, history } = store.getState()

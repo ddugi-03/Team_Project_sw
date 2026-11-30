@@ -45,15 +45,16 @@ function MindMap() {
   const checkFinished = similarityResult?.ideas === ideas && similarityResult.attempt === checkAttempt
   const isCheckingSimilarity = needsSimilarityCheck && !checkFinished
   const similarityFailed = needsSimilarityCheck && checkFinished && similarityResult.failed
-  const comparisons = similarityResult?.matches ?? emptyComparisons
+  const comparisons = checkFinished ? similarityResult?.matches ?? emptyComparisons : emptyComparisons
   useEffect(() => {
     if (!needsSimilarityCheck) return
-    return checkIdeaSimilarity(ideas, (matches) => {
-      setSimilarityResult((previous) => ({
+    return checkIdeaSimilarity(ideas, (matches, scores) => {
+      setSimilarityResult(() => ({
         ideas,
         attempt: checkAttempt,
         failed: matches === null,
-        matches: matches ?? previous?.matches,
+        matches: matches ?? emptyComparisons,
+        scores,
       }))
     })
   }, [ideas, needsSimilarityCheck, checkAttempt])
@@ -229,6 +230,12 @@ function MindMap() {
               idea={newIdea}
               existing={existingIdea}
               style={comparisonStyle}
+              score={similarityResult?.scores?.get(newIdea.id)}
+              busy={busy}
+              onRecombine={async (conditions) => {
+                const id = await combineIdeas(undefined, newIdea.parentIds, conditions)
+                if (id) closeComparison()
+              }}
               onClose={closeComparison}
               onLocate={locateExisting}
             />

@@ -32,6 +32,8 @@ class Settings:
     port: int
     cors: str
     debug_raw: bool = False
+    embedding_model: str = ""
+    embedding_url: str = OLLAMA_URL
 
     @property
     def url(self):
@@ -41,6 +43,7 @@ class Settings:
         return {**os.environ, 'OLLAMA_DEMO_MODE': str(self.demo).lower(),
                 'OLLAMA_MODEL': self.model, 'OLLAMA_BASE_URL': self.ollama,
                 'CORS_ALLOW_ORIGINS': self.cors, 'OLLAMA_HOST': '127.0.0.1:11434', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
+                'EMBEDDING_MODEL': self.embedding_model, 'EMBEDDING_BASE_URL': self.embedding_url,
                 'APP_PORT': str(self.port), 'AI_DEBUG_RAW_RESPONSE': str(self.debug_raw).lower()}
 
 
@@ -222,7 +225,13 @@ def parse_settings(values):
     debug = values.get('AI_DEBUG_RAW_RESPONSE', 'false')
     if debug not in ('true', 'false'):
         raise RuntimeError('AI_DEBUG_RAW_RESPONSE must be true or false.')
-    return Settings(demo, model, OLLAMA_URL, port, cors, debug == 'true')
+    embedding_model = values.get('EMBEDDING_MODEL', '').strip()
+    if embedding_model and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*', embedding_model):
+        raise RuntimeError('Invalid EMBEDDING_MODEL.')
+    embedding_url = values.get('EMBEDDING_BASE_URL', OLLAMA_URL).rstrip('/')
+    if embedding_url not in (OLLAMA_URL, 'http://localhost:11434'):
+        raise RuntimeError('Manager supports local embeddings on port 11434 only.')
+    return Settings(demo, model, OLLAMA_URL, port, cors, debug == 'true', embedding_model, embedding_url)
 
 
 def project_settings():

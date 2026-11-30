@@ -10,9 +10,10 @@ export const requestIdeas = async (params) => {
   return data
 }
 
-export const requestCombination = async (ideas, direction) => {
+export const requestCombination = async (ideas, direction, conditions = {}) => {
   const condition = direction?.trim()
   const { data } = await api.post('/api/v1/combine', {
+    ...conditions,
     selected_ideas: ideas.map((idea) => ({
       id: idea.id,
       title: idea.title,
@@ -33,5 +34,10 @@ export const requestBoardExport = async (board) => {
 
 export const requestBoardValidation = async (board) => {
   const { data } = await api.post('/api/v1/board/validate', board)
+  return data
+}
+
+export const requestSimilarity = async (payload, signal) => {
+  const { data } = await api.post('/api/v1/similarity', payload, { signal, timeout: 30000 })
   return data
 }

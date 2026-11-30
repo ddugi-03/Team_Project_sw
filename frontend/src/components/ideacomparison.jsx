@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { sharedTagLabels } from '../utils/ideaSimilarity'
 
 function ComparisonCard({ label, idea, sharedTags }) {
@@ -16,7 +16,8 @@ function ComparisonCard({ label, idea, sharedTags }) {
   )
 }
 
-export default function IdeaComparison({ idea, existing, style, onClose, onLocate }) {
+export default function IdeaComparison({ idea, existing, style, onClose, onLocate, score, onRecombine, busy }) {
+  const [situation, setSituation] = useState('')
   const panel = useRef(null)
   const heading = useRef(null)
   useLayoutEffect(() => {
@@ -38,8 +39,17 @@ export default function IdeaComparison({ idea, existing, style, onClose, onLocat
         <h3 id="idea-comparison-heading" ref={heading} tabIndex={-1}>유사 아이디어 비교</h3>
         <button type="button" className="comparison-close" aria-label="비교 패널 닫기" onClick={onClose}>×</button>
       </div>
+      {Number.isFinite(score) && <p>의미 유사도 {score.toFixed(3)} · 기준 0.65 (검증 대기)</p>}
       <ComparisonCard label="새 아이디어" idea={idea} sharedTags={sharedTags} />
       <ComparisonCard label="기존 아이디어" idea={existing} sharedTags={sharedTags} />
+      {onRecombine && <form onSubmit={(event) => {
+        event.preventDefault()
+        if (!situation.trim() || busy) return
+        onRecombine({ overlap_point: `${existing.title}: ${existing.description}`.slice(0, 2000), new_situation: situation.trim() })
+      }}>
+        <label>새로운 대상·사용 상황<textarea value={situation} maxLength={2000} onChange={(event) => setSituation(event.target.value)} disabled={busy} placeholder="예: 앱 대신 학교 시설 운영 방식으로 제안" /></label>
+        <button type="submit" disabled={busy || !situation.trim()}>다른 조건으로 다시 조합</button>
+      </form>}
       <button type="button" className="comparison-locate" onClick={onLocate}>기존 카드 위치 보기</button>
     </aside>
   )
