@@ -9,18 +9,12 @@ from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerExcepti
 from app.core import ai_diagnostics as diag
 
 
-# [AI-1 & AI-2 확정] 기본 생성 모델 및 임베딩 모델 규격 통일
+# Compatibility exports for existing AI-part imports.
+from app.services.embedding_text import (
+    EMBEDDING_MODEL_NAME, EMBEDDING_MAX_CHARS, format_embedding_text,
+)
+
 MODEL_NAME = "qwen2.5:7b"
-EMBEDDING_MODEL_NAME = "bge-m3"
-EMBEDDING_MAX_CHARS = 500
-
-
-def format_embedding_text(title: str, description: str) -> str:
-    """
-    [AI 1] 유사도 비교를 위해 임베딩 입력을 '제목 + 설명'으로 통일하는 함수
-    """
-    combined = f"제목: {title.strip()}\n설명: {description.strip()}"
-    return combined[:EMBEDDING_MAX_CHARS]
 
 
 def demo_mode() -> bool:

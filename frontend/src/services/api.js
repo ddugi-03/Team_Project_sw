@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toApiIdea } from '../utils/apiIdea'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
@@ -14,13 +15,7 @@ export const requestCombination = async (ideas, direction, conditions = {}) => {
   const condition = direction?.trim()
   const { data } = await api.post('/api/v1/combine', {
     ...conditions,
-    selected_ideas: ideas.map((idea) => ({
-      id: idea.id,
-      title: idea.title,
-      description: idea.description,
-      tags: idea.tags,
-      parent_ids: idea.parent_ids || idea.parentIds || [],
-    })),
+    selected_ideas: ideas.map(toApiIdea),
     ...(condition ? { direction: condition } : {}),
     ...(import.meta.env.VITE_DEMO_MODE === 'true' ? { count: 1 } : {}),
   })

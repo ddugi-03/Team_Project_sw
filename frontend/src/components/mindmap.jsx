@@ -1,14 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import IdeaCard from './ideacard'
 import IdeaComparison from './ideacomparison'
 import CardDragHandle from './carddraghandle'
 import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 import { cardWidth, layoutIdeas, connection } from '../utils/canvasLayout'
 import { clampZoom, fitZoom, zoomScroll, minZoom, maxZoom } from '../utils/canvasZoom'
-import { checkIdeaSimilarity } from '../utils/checkIdeaSimilarity'
+import { useIdeaSimilarity } from '../hooks/useIdeaSimilarity'
 
 const baseScale = 0.7
-const emptyComparisons = new Map()
 
 function MindMap() {
   const hasBoard = useIdeaStore((state) => state.activeBoardId !== null)
@@ -29,8 +28,6 @@ function MindMap() {
   const [direction, setDirection] = useState('')
   const [comparisonId, setComparisonId] = useState(null)
   const [locatedId, setLocatedId] = useState(null)
-  const [checkAttempt, setCheckAttempt] = useState(0)
-  const [similarityResult, setSimilarityResult] = useState(null)
   const comparisonTrigger = useRef(null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const pendingScroll = useRef(null)
@@ -41,23 +38,13 @@ function MindMap() {
   )
   const { centerX, centerY, width: contentWidth, height: contentHeight } = contentBounds
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
-  const needsSimilarityCheck = ideas.some((idea, index) => index > 0 && idea.parentIds?.length)
-  const checkFinished = similarityResult?.ideas === ideas && similarityResult.attempt === checkAttempt
-  const isCheckingSimilarity = needsSimilarityCheck && !checkFinished
-  const similarityFailed = needsSimilarityCheck && checkFinished && similarityResult.failed
-  const comparisons = checkFinished ? similarityResult?.matches ?? emptyComparisons : emptyComparisons
-  useEffect(() => {
-    if (!needsSimilarityCheck) return
-    return checkIdeaSimilarity(ideas, (matches, scores) => {
-      setSimilarityResult(() => ({
-        ideas,
-        attempt: checkAttempt,
-        failed: matches === null,
-        matches: matches ?? emptyComparisons,
-        scores,
-      }))
-    })
-  }, [ideas, needsSimilarityCheck, checkAttempt])
+  const {
+    isChecking: isCheckingSimilarity,
+    failed: similarityFailed,
+    matches: comparisons,
+    scores: similarityScores,
+    retry: retrySimilarity,
+  } = useIdeaSimilarity(ideas)
 
   const newIdea = byId.get(comparisonId)
   const existingIdea = byId.get(comparisons.get(comparisonId))
@@ -191,7 +178,7 @@ function MindMap() {
       {!isGenerating && similarityFailed && (
         <div className="request-status similarity-error" role="alert">
           <span>유사도 검사에 실패했습니다. 생성된 카드는 계속 사용할 수 있습니다.</span>
-          <button type="button" onClick={() => setCheckAttempt((attempt) => attempt + 1)}>다시 검사</button>
+          <button type="button" onClick={retrySimilarity}>다시 검사</button>
         </div>
       )}
       <div className="map-viewport" ref={viewport} style={{ '--grid-spacing': `${24 * scale}px` }} tabIndex={0} aria-busy={busy} aria-label="마인드맵 보드. 가로와 세로로 스크롤할 수 있습니다.">
@@ -230,7 +217,7 @@ function MindMap() {
               idea={newIdea}
               existing={existingIdea}
               style={comparisonStyle}
-              score={similarityResult?.scores?.get(newIdea.id)}
+              score={similarityScores?.get(newIdea.id)}
               busy={busy}
               onRecombine={async (conditions) => {
                 const id = await combineIdeas(undefined, newIdea.parentIds, conditions)

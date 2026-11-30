@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { similarityThreshold } from '../utils/similaritySettings'
 import { sharedTagLabels } from '../utils/ideaSimilarity'
 
 function ComparisonCard({ label, idea, sharedTags }) {
@@ -39,7 +40,7 @@ export default function IdeaComparison({ idea, existing, style, onClose, onLocat
         <h3 id="idea-comparison-heading" ref={heading} tabIndex={-1}>유사 아이디어 비교</h3>
         <button type="button" className="comparison-close" aria-label="비교 패널 닫기" onClick={onClose}>×</button>
       </div>
-      {Number.isFinite(score) && <p>의미 유사도 {score.toFixed(3)} · 기준 0.65 (검증 대기)</p>}
+      {Number.isFinite(score) && <p>의미 유사도 {score.toFixed(3)} · 기준 {similarityThreshold} (검증 대기)</p>}
       <ComparisonCard label="새 아이디어" idea={idea} sharedTags={sharedTags} />
       <ComparisonCard label="기존 아이디어" idea={existing} sharedTags={sharedTags} />
       {onRecombine && <form onSubmit={(event) => {

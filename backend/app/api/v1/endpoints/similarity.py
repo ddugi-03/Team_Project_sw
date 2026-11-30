@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import Field, model_validator
 
 from app.schemas.board import BoardModel, BoardIdea
-from app.services.ai_service import format_embedding_text
+from app.services.embedding_text import format_embedding_text, EMBEDDING_FORMAT_VERSION
 from app.services.similarity import VectorCache, compare_vectors
 
 router = APIRouter(tags=["similarity"])
@@ -51,7 +51,7 @@ class OllamaEmbeddings:
     def __init__(self, model, base_url):
         self.model = model
         self.base_url = base_url.rstrip('/')
-        self.namespace = ("ollama", self.base_url, model, "title-description-labels-500-v2")
+        self.namespace = ("ollama", self.base_url, model, EMBEDDING_FORMAT_VERSION)
 
     async def embed(self, texts):
         async with httpx.AsyncClient(timeout=20.0) as client:
