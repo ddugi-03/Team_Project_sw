@@ -10,8 +10,18 @@ from app.core.exceptions import execute_with_retry, AIResponseParseException, Ol
 
 logger = logging.getLogger(__name__)
 
-# [AI-2 확정] 기본 모델명 및 추론 최적화 옵션
+# [AI-1 & AI-2 확정] 기본 생성 모델 및 임베딩 모델 규격 통일
 MODEL_NAME = "qwen2.5:7b"
+EMBEDDING_MODEL_NAME = "bge-m3"
+EMBEDDING_MAX_CHARS = 500
+
+
+def format_embedding_text(title: str, description: str) -> str:
+    """
+    [AI 1] 유사도 비교를 위해 임베딩 입력을 '제목 + 설명'으로 통일하는 함수
+    """
+    combined = f"제목: {title.strip()}\n설명: {description.strip()}"
+    return combined[:EMBEDDING_MAX_CHARS]
 
 
 def demo_mode() -> bool:
@@ -42,7 +52,8 @@ def demo_response_schema(count: int | None) -> dict:
         }},
     }
 
-# [AI-1 확정] 공통 System Prompt: JSON 규격 100% 강제 및 외국어(한자/중국어/영어) 혼용 완벽 차단
+
+# [AI-1 & AI-2 확정] 공통 System Prompt: JSON 규격 강제 및 외국어 혼용 차단
 COMMON_SYSTEM_PROMPT = """당신은 한국의 IT 및 비즈니스 아이디어 브레인스토밍 전문가입니다.
 사용자의 요청에 따라 독창적이고 실현 가능한 아이디어를 도출하며, 반드시 아래 규칙을 엄격히 준수하여 순수 JSON 객체로만 응답하세요.
 
@@ -52,13 +63,13 @@ COMMON_SYSTEM_PROMPT = """당신은 한국의 IT 및 비즈니스 아이디어 �
 3. 스키마 고정: 최상위 키는 반드시 "ideas" 배열이어야 하며, 배열 안의 각 객체는 반드시 "title", "description", "tags" 3개의 키만 가져야 합니다. (임의로 다른 키를 추가하거나 누락하지 마세요.)
 4. 태그 규칙: "tags"는 '#' 기호가 없는 핵심 한국어 명사 키워드 3개로 구성된 문자열 배열(["키워드1", "키워드2", "키워드3"])로 작성하세요."""
 
-# [AI-2 확정] Qwen2.5 최적화 파라미터 (최대 10개 생성 시 JSON 잘림 방지를 위해 num_ctx, num_predict 확장)
+# Qwen2.5 최적화 파라미터
 OPTIMIZED_OPTIONS = {
     "temperature": 0.7,
     "top_p": 0.9,
     "repeat_penalty": 1.1,
-    "num_ctx": 1024,     # 다시 1024로 축소
-    "num_predict": 600,  # 1536 -> 600으로 축소 (평균 3개 생성에 딱 맞춤)
+    "num_ctx": 1024,
+    "num_predict": 800,
 }
 
 
@@ -78,7 +89,6 @@ async def _call_ollama(
         system_prompt = DEMO_SYSTEM_PROMPT
         generation_settings["think"] = False
     
-    # 요청별 creativity_level(temperature)이 넘어오면 동적으로 반영
     request_options = dict(OPTIMIZED_OPTIONS)
     if temperature is not None:
         request_options["temperature"] = temperature
@@ -86,7 +96,6 @@ async def _call_ollama(
     try:
         async with OllamaClient(timeout=60.0) as client:
             async def request_ai_text() -> str:
-                """Ollama에 한 번 요청하고 원문 응답 문자열을 반환한다."""
                 try:
                     data = await client.generate(
                         model=os.getenv("OLLAMA_MODEL", "qwen3:1.7b" if demo_mode() else MODEL_NAME),
@@ -103,7 +112,6 @@ async def _call_ollama(
                     raise AIResponseParseException("Ollama 응답의 response 필드가 문자열이 아닙니다.")
                 return raw_response
 
-            # 파싱 실패 시 최대 3회 재시도
             ideas = await execute_with_retry(request_ai_text, max_retries=3, expected_count=expected_count)
 
         elapsed = time.perf_counter() - start_time
@@ -170,13 +178,16 @@ async def generate_ideas_service(
         expected_count=count,
     )
     
+
 async def combine_ideas_service(
     selected_ideas: List[IdeaItem],
     direction: str = "두 아이디어의 장점을 결합하여 새로운 서비스 구상",
-    count: int = 2
+    count: int = 2,
+    overlap_point: Optional[str] = None,
+    new_situation: Optional[str] = None,
 ) -> List[IdeaItem]:
     """
-    [AI 2] 선택된 2개 이상의 아이디어를 결합해 시너지 아이디어를 생성
+    [AI 2] 선택된 2개 이상의 아이디어를 문제·대상·방법 관점으로 결합 (유사 후보 발생 시 다른 방향 재조합 지원)
     """
     selected_ideas = [IdeaItem.model_validate(idea) for idea in selected_ideas]
     if len(selected_ideas) < 2 or len({idea.id for idea in selected_ideas}) != len(selected_ideas):
@@ -185,32 +196,43 @@ async def combine_ideas_service(
     parent_ids = [idea.id for idea in selected_ideas]
     ideas_formatted = "\n".join(
         [
-            f"- 아이디어 {idx + 1}: [{idea.title}] {idea.description} (키워드: {', '.join(idea.tags)})"
+            f"- 원본 {idx + 1}: [{idea.title}] {idea.description} (키워드: {', '.join(idea.tags)})"
             for idx, idea in enumerate(selected_ideas)
         ]
     )
 
-    user_prompt = f"""아래에 제시된 기존 아이디어들의 핵심 메커니즘과 장점을 유기적으로 융합하여, 새로운 시너지가 나는 제3의 아이디어 {count}개를 도출하세요.
+    # 유사 후보가 나왔을 때 '다른 방향(재조합)' 요청 시 붙는 조건
+    recombine_rule = ""
+    if overlap_point or new_situation:
+        recombine_rule = f"""
+[다른 방향 재조합 필수 조건]
+- 피해야 할 겹치는 요소: {overlap_point or '기존 결과와 동일한 기능 방식'}
+- 새롭게 설정할 사용 상황: {new_situation or '기존과 전혀 다른 사용 환경 및 활용 시점'}
+- 위 겹치는 요소를 반복하지 말고, 새로운 사용 상황에서 모든 원본 요소가 함께 작동하도록 전환하세요."""
+
+    user_prompt = f"""아래에 제시된 원본 아이디어들의 구조를 분석하고, 모든 원본의 핵심 요소가 함께 작동하는 새로운 융합 아이디어 {count}개를 도출하세요.
 
 [결합할 원본 아이디어 목록]
 {ideas_formatted}
 
 [융합 방향성 및 요구사항]
-{direction}
+- 기본 방향: {direction}
 - 필수 생성 개수: 정확히 {count}개
+{recombine_rule}
 
-[시너지 도출 가이드]
-1. 단순 나열 금지: 'A 기능과 B 기능을 함께 제공한다' 식의 1차원적인 합치기를 피하고, 두 아이디어가 만나 기존에 없던 새로운 가치를 만드는 화학적 결합을 제안하세요.
-2. title: 융합된 시너지의 특징이 한눈에 드러나는 매력적인 제목 (20자 이내 권장)
-3. description: 원본 아이디어들의 어떤 요소가 어떻게 결합되었는지, 그리고 이를 통해 사용자에게 어떤 새로운 혜택을 주는지 2~3문장(공백 포함 80~120자 내외)으로 명확히 설명하세요.
-4. tags: 융합된 아이디어를 대표하는 핵심 한국어 명사 키워드 정확히 3개
+[단계별 결합 규칙]
+1. 요소 분리 분석: 각 원본의 ① 해결하려는 문제, ② 핵심 대상(타깃), ③ 작동 방법을 각각 구분하여 파악하세요.
+2. 양쪽 요소 결합: 한쪽 아이디어만 중심이 되거나 'A와 B를 함께 제공한다'는 식의 단순 나열을 금지합니다. 모든 원본의 핵심 요소가 맞물려 작동해야 합니다.
+3. title: 융합된 작동 방식이 드러나는 직관적인 제목 (20자 이내 권장)
+4. description: 원본 1과 원본 2의 어떤 요소(문제·대상·방법)가 어떻게 결합되어 사용자에게 어떤 새로운 혜택을 주는지 2~3문장(공백 포함 80~130자 내외)으로 구체적으로 설명하세요. (단순히 "잘 결합했습니다" 같은 자평 문구 금지)
+5. tags: 융합된 아이디어를 대표하는 핵심 한국어 명사 키워드 정확히 3개
 
 [출력 JSON 형식]
 {{
   "ideas": [
     {{
       "title": "융합된 시너지 아이디어 제목",
-      "description": "첫 번째 아이디어의 핵심 기술과 두 번째 아이디어의 보상 체계를 결합한 새로운 서비스입니다. 사용자가 특정 행동을 완료하면 자동으로 맞춤형 혜택을 제공하여 참여율을 극대화합니다.",
+      "description": "원본 1의 핵심 문제 해결 방식과 원본 2의 타깃 맞춤형 보상 구조를 결합한 서비스입니다. 사용자가 특정 상황에서 행동하면 즉시 맞춤형 혜택을 제공합니다.",
       "tags": ["핵심키워드1", "핵심키워드2", "핵심키워드3"]
     }}
   ]
@@ -221,13 +243,19 @@ async def combine_ideas_service(
             f"{idx + 1}. {idea.title}: {idea.description}" for idx, idea in enumerate(selected_ideas)
         )
         user_prompt = (
-            f"다음 아이디어들의 장점을 모두 결합한 새 아이디어를 정확히 {count}개 만드세요.\n"
+            f"다음 아이디어들의 요소를 모두 결합한 새 아이디어를 정확히 {count}개 만드세요.\n"
             f"{ideas_formatted}\n방향: {direction}"
         )
+        if overlap_point or new_situation:
+            user_prompt += f"\n제외할 중복: {overlap_point or '기존 방식'} / 새 상황: {new_situation or '다른 사용 환경'}"
 
-    results = await _call_ollama(COMMON_SYSTEM_PROMPT, user_prompt, f"아이디어 조합({len(selected_ideas)}개 결합 -> {count}개 생성)", expected_count=count)
+    results = await _call_ollama(
+        COMMON_SYSTEM_PROMPT, 
+        user_prompt, 
+        f"아이디어 조합({len(selected_ideas)}개 결합 -> {count}개 생성)", 
+        expected_count=count
+    )
     
-    # 서버에서 직접 고유 ID와 부모 ID(parent_ids) 계보를 확정
     return [
         idea.model_copy(update={"id": str(uuid.uuid4()), "parent_ids": list(parent_ids)})
         for idea in results
