@@ -118,7 +118,7 @@ class AutomationTests(unittest.TestCase):
         self.init()
         self.python.parent.mkdir()
         self.python.touch()
-        with patch.object(c,'node_command',side_effect=AssertionError('Node must not be checked')), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command',return_value='ollama'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned') as launch, patch.object(c,'stop_owned') as stop, patch('webbrowser.open') as browser, patch('builtins.input',return_value=''):
+        with patch.object(c,'node_command',side_effect=AssertionError('Node must not be checked')), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command',return_value='ollama'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=Mock(runtime_log_paths=(Path('start.out.log'),Path('start.err.log')))) as launch, patch.object(c,'stop_owned') as stop, patch('webbrowser.open') as browser, patch('builtins.input',return_value=''):
             runner.start(web=False)
         self.assertIn('main:app',launch.call_args.args[0])
         browser.assert_called_once_with('http://127.0.0.1:8000/docs')
@@ -130,7 +130,7 @@ class AutomationTests(unittest.TestCase):
         self.python.parent.mkdir()
         self.python.touch()
         with patch.object(c,'port_in_use',return_value=True), patch.object(c,'start_ollama') as launch:
-            with self.assertRaisesRegex(RuntimeError,'already in use'):
+            with self.assertRaisesRegex(RuntimeError,'사용 중'):
                 runner.start(web=False)
         launch.assert_not_called()
 
@@ -140,7 +140,7 @@ class AutomationTests(unittest.TestCase):
             self.assertFalse(c.model_installed('qwen3:0.6b'))
 
     def test_existing_ollama_reused(self):
-        with patch.object(c,'get_tags',return_value=[]), patch.object(c,'start_owned') as launch:
+        with patch.object(c,'get_tags',return_value=[]), patch.object(c,'start_owned',return_value=Mock(runtime_log_paths=(Path('start.out.log'),Path('start.err.log')))) as launch:
             self.assertIsNone(c.start_ollama('ollama.exe',{}))
             launch.assert_not_called()
 
@@ -154,6 +154,7 @@ class AutomationTests(unittest.TestCase):
         (self.be/'app/__init__.py').touch()
         (self.be/'app/core').mkdir()
         (self.be/'app/core/ai_retry.py').touch()
+        (self.be/'app/core/ai_diagnostics.py').touch()
         for filename in ('main.py','web_app.py','requirements.txt'):
             (self.be/filename).touch()
         (self.root/'scripts').mkdir()
@@ -293,30 +294,75 @@ class WebIntegrationTests(unittest.TestCase):
                 entry_assets(html)
         self.assertEqual(entry_assets('<script type="module" src="/assets/x.js"></script>')[0][0], '/assets/x.js')
 
-    def test_web_smoke_uses_packaged_backend_and_same_origin(self):
-        settings = c.Settings(False,'qwen2.5:7b',c.OLLAMA_URL,8000,'')
-        backend = Mock(runtime_log_paths=(Path('web.out.log'),Path('web.err.log')))
-        with patch.object(c,'project_settings',return_value=settings), patch.object(c,'require_venv'), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=backend) as start, patch.object(c,'stop_owned') as stop, patch.object(smoke,'verify_served_web') as static, patch.object(smoke,'verify_ai_flow') as ai, patch.object(smoke,'manual_web') as manual:
-            smoke.smoke_test(package=Path('dist/example'))
-        self.assertIn('web_app:app',start.call_args.args[0])
-        self.assertEqual(start.call_args.args[1],Path('dist/example/backend'))
-        static.assert_called_once_with(settings.url)
-        ai.assert_called_once_with(settings,count=2)
-        manual.assert_called_once_with(settings.url)
-        self.assertEqual([call.args[0] for call in stop.call_args_list],[backend,None])
+    def test_web_test_uses_packaged_backend_without_ai_calls(self):
+        for demo in (False, True):
+            settings = c.Settings(demo, c.MODELS[demo], c.OLLAMA_URL, 8000, '')
+            backend = Mock(runtime_log_paths=(Path('web.out.log'),Path('web.err.log')))
+            with patch.object(c,'project_settings',return_value=settings), patch.object(c,'require_venv'), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=backend) as launch, patch.object(c,'stop_owned') as stop, patch.object(runner,'select_package',return_value=Path('dist/example')), patch.object(runner,'verify_served_web') as static, patch.object(smoke,'verify_ai_flow') as ai, patch.object(smoke,'post') as post, patch.object(runner,'manual_web') as manual, patch('builtins.input',return_value='2'):
+                runner.start_menu()
+            self.assertIn('web_app:app',launch.call_args.args[0])
+            self.assertEqual(launch.call_args.args[1],Path('dist/example/backend'))
+            static.assert_called_once_with(settings.url)
+            ai.assert_not_called()
+            post.assert_not_called()
+            manual.assert_called_once_with(settings.url)
+            self.assertEqual([call.args[0] for call in stop.call_args_list],[backend,None])
 
     def test_manual_not_verified_is_not_pass(self):
-        with patch.object(smoke.webbrowser,'open',return_value=True), patch('builtins.input',return_value=''), contextlib.redirect_stdout(io.StringIO()) as output:
-            smoke.manual_web('http://127.0.0.1:8000')
+        with patch.object(runner.webbrowser,'open',return_value=True), patch('builtins.input',return_value=''), contextlib.redirect_stdout(io.StringIO()) as output:
+            runner.manual_web('http://127.0.0.1:8000')
         self.assertIn('NOT VERIFIED', output.getvalue())
         self.assertNotIn('Manual UI: PASS', output.getvalue())
 
-    def test_demo_uses_one_result_in_web_flow(self):
-        settings = c.Settings(True,'qwen3:1.7b',c.OLLAMA_URL,8000,'')
-        backend = Mock(runtime_log_paths=(Path('web.out.log'),Path('web.err.log')))
-        with patch.object(c,'project_settings',return_value=settings), patch.object(c,'require_venv'), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=backend), patch.object(c,'stop_owned'), patch.object(smoke,'verify_served_web'), patch.object(smoke,'verify_ai_flow') as ai, patch.object(smoke,'manual_web'):
-            smoke.smoke_test(package=Path('dist/example'))
-        ai.assert_called_once_with(settings,count=1)
+    def test_execution_menu_swagger_and_web_dispatch(self):
+        for choice, kwargs in [('1', {'web': False}), ('2', {'web': True, 'manual_check': runner.manual_web})]:
+            with self.subTest(choice=choice), patch('builtins.input', return_value=choice), patch.object(runner, 'start') as run:
+                runner.start_menu()
+                run.assert_called_once_with(**kwargs)
+
+    def test_test_menu_only_automated_tests(self):
+        with patch('builtins.input', return_value='3'), patch.object(smoke, 'smoke_test') as ai, patch.object(c, 'checked') as run, contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(RuntimeError, '잘못된 메뉴 번호'):
+                smoke.test()
+        ai.assert_not_called()
+        run.assert_not_called()
+        self.assertNotIn('[3]', output.getvalue())
+        self.assertIn('5 → 2', output.getvalue())
+        with patch('builtins.input', return_value='2'), patch.object(smoke, 'smoke_test') as ai:
+            smoke.test()
+            ai.assert_called_once_with()
+        with patch('builtins.input', return_value='1'), patch.object(c, 'require_venv', return_value='python'), patch.object(c, 'checked') as run:
+            smoke.test()
+            run.assert_called_once_with(['python', '-m', 'unittest', 'discover', '-s', 'tests', '-v'], cwd=c.BACKEND)
+
+    def test_manual_success_and_failure(self):
+        with patch.object(runner, 'open_browser') as browser, patch('builtins.input', side_effect=['bad', 'p']), contextlib.redirect_stdout(io.StringIO()) as output:
+            runner.manual_web('http://127.0.0.1:8000')
+        browser.assert_called_once_with('http://127.0.0.1:8000/')
+        self.assertIn('Manual UI: PASS', output.getvalue())
+        with patch.object(runner, 'open_browser'), patch('builtins.input', return_value='f'):
+            with self.assertRaisesRegex(RuntimeError, 'Manual UI: FAIL'):
+                runner.manual_web('http://127.0.0.1:8000')
+
+    def test_package_selection_latest_matching_mode(self):
+        settings = c.Settings(True,c.MODELS[True],c.OLLAMA_URL,8000,'')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); dist = root/'dist'; dist.mkdir()
+            old = dist/'brainstorming-partial-demo-1'; old.mkdir()
+            new = dist/'brainstorming-partial-demo-2'; new.mkdir()
+            other = dist/'brainstorming-partial-normal-3'; other.mkdir()
+            with patch.object(c,'ROOT',root), patch.object(c,'MANIFEST',root/'package-manifest.json'), patch.object(runner,'verify_package') as verify:
+                self.assertEqual(runner.select_package(settings),new)
+                verify.assert_called_once_with(new,True)
+                (root/'package-manifest.json').touch()
+                self.assertEqual(runner.select_package(settings),root)
+
+    def test_no_package_explains_build_menu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(c,'ROOT',root), patch.object(c,'MANIFEST',root/'package-manifest.json'):
+                with self.assertRaisesRegex(RuntimeError,'메뉴 7'):
+                    runner.select_package(c.Settings(True,c.MODELS[True],c.OLLAMA_URL,8000,''))
 
 
 if __name__ == '__main__':

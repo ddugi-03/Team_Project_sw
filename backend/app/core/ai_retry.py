@@ -6,6 +6,7 @@ from collections import Counter
 import httpx
 
 from app.core.exceptions import AIResponseParseException, OllamaConnectionException
+from app.core import ai_diagnostics as diag
 
 CALL_TIMEOUT = 60.0
 TOTAL_TIMEOUT = 185.0
@@ -38,17 +39,24 @@ async def retry_ai(call, validate, *, max_attempts=MAX_ATTEMPTS, delay=RETRY_DEL
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise AITimeoutException()
+        started = time.monotonic()
+        diag.attempt_start(attempt, max_attempts)
         try:
             raw = await asyncio.wait_for(call(), timeout=min(call_timeout, remaining))
             result = validate(raw)
             if time.monotonic() >= deadline:
                 raise AITimeoutException()
+            diag.attempt_end(started, http_status=200)
             return result
-        except (asyncio.TimeoutError, httpx.TimeoutException) as exc:
+        except (asyncio.TimeoutError, httpx.TimeoutException, AITimeoutException) as exc:
+            diag.attempt_end(started, exc, http_status=504, reason="timeout")
+            if isinstance(exc, AITimeoutException):
+                raise
             raise AITimeoutException() from exc
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 504:
+                diag.attempt_end(started, exc, http_status=504, reason="upstream_timeout")
                 raise AITimeoutException() from exc
             error = AIModelServerException(status)
             error.__cause__ = exc
@@ -59,14 +67,22 @@ async def retry_ai(call, validate, *, max_attempts=MAX_ATTEMPTS, delay=RETRY_DEL
             kind, allowance = 'connection', 1
         except httpx.RequestError as exc:
             # Other transport errors (e.g. unsupported protocol) are not retried.
+            diag.attempt_end(started, exc, http_status=502, reason="transport")
             raise OllamaConnectionException() from exc
         except AIResponseParseException as exc:
             error = exc
             kind, allowance = 'parse', 2
+        except Exception as exc:
+            diag.attempt_end(started, exc, http_status=500, reason="internal")
+            raise
         failures[kind] += 1
-        if attempt == max_attempts or failures[kind] > allowance:
+        retry = attempt < max_attempts and failures[kind] <= allowance
+        enough_time = deadline - time.monotonic() > delay
+        diag.attempt_end(started, error, retry=retry and enough_time,
+                         http_status=503 if kind == 'server' else 502, reason=kind)
+        if not retry:
             raise error
-        if deadline - time.monotonic() <= delay:
+        if not enough_time:
             raise AITimeoutException() from error
         await asyncio.sleep(delay)
     raise AssertionError('unreachable retry loop')

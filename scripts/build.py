@@ -10,7 +10,7 @@ from web_verify import verify_package
 
 def build():
     if not (c.FRONTEND / 'package.json').is_file():
-        raise RuntimeError('Build from a full source checkout, not a partial package.')
+        raise RuntimeError('패키지 생성은 원본 소스 프로젝트에서만 가능합니다.')
     c.initialize_env()
     s = c.project_settings()
     try:
@@ -38,7 +38,7 @@ def build():
         template = (be / '.env.example').read_text(encoding='utf-8-sig')
         # Do not copy local .env or custom configuration into a release.
         (be / '.env.example').write_text(c.updated_text(template, {
-            'OLLAMA_DEMO_MODE': str(s.demo).lower(), 'OLLAMA_MODEL': c.MODELS[s.demo]}), encoding='utf-8')
+            'OLLAMA_DEMO_MODE': str(s.demo).lower(), 'OLLAMA_MODEL': c.MODELS[s.demo], 'AI_DEBUG_RAW_RESPONSE': 'false'}), encoding='utf-8')
         shutil.copytree(c.ROOT / 'scripts', target / 'scripts', ignore=ignore)
         for file in ('launcher.bat', 'setup.bat', 'start.bat'):
             shutil.copy2(c.ROOT / file, target / file)
@@ -53,8 +53,8 @@ def build():
         if final.exists():
             raise RuntimeError('Output directory already exists.')
         target.rename(final)
-    print(f'BUILD COMPLETE: {final}')
-    print('Copy the entire folder to another Windows PC. Run setup.bat once, then start.bat.')
-    print('No Node.js required on the target PC. Python and Ollama are still required.')
+    print(f'[빌드 성공] {final}')
+    print('폴더 전체를 전달하세요. 사용 기기에서 setup.bat 최초 1회 실행 후 start.bat을 실행하세요.')
+    print('사용 기기에는 Node.js가 필요 없으며 Python과 Ollama는 필요합니다. 원본 또는 배포 패키지의 launcher.bat 메뉴 5 → 2에서 웹 실행과 수동 검증을 할 수 있습니다. 소스 수정 시 메뉴 7에서 다시 빌드하세요.')
 
     return final

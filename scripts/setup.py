@@ -9,13 +9,13 @@ def setup():
         c.require_venv()
     c.initialize_env()
     settings = c.project_settings()
-    print(f'Mode: {"demo" if settings.demo else "normal"}; model: {settings.model}')
+    print(f'실행 모드: {"demo" if settings.demo else "normal"} | 모델: {settings.model}')
     if not c.VENV_PYTHON.is_file():
         c.checked([sys.executable, '-m', 'venv', c.BACKEND / '.venv'])
     c.checked([c.require_venv(), '-m', 'pip', 'install', '-r', c.BACKEND / 'requirements.txt'])
     from model import download_model
     download_model(settings)
-    print('SETUP COMPLETE. Use start.bat or launcher.bat.')
+    print('[설치 완료] 메뉴 5에서 실행하거나 메뉴 6에서 테스트하세요.')
 
 
 if __name__ == '__main__':

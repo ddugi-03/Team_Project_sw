@@ -43,7 +43,7 @@ def verify_package(root, expected_demo):
     if manifest.get('kind') != 'brainstorming-partial' or manifest.get('demo') is not expected_demo:
         raise RuntimeError('Package manifest or build mode does not match current settings.')
     for name in ('backend/main.py', 'backend/web_app.py', 'backend/requirements.txt', 'backend/.env.example',
-                 'backend/app/core/ai_retry.py', 'scripts/test.py', 'scripts/web_verify.py', 'launcher.bat'):
+                 'backend/app/core/ai_retry.py', 'backend/app/core/ai_diagnostics.py', 'scripts/test.py', 'scripts/web_verify.py', 'launcher.bat'):
         if not (root / name).is_file():
             raise RuntimeError(f'Missing package file: {name}. Rebuild with the current source.')
     web = root / 'backend/web'

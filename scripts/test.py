@@ -1,97 +1,56 @@
 """Run existing backend tests, or a real API smoke test in an owned session."""
 import json
 import time
-import webbrowser
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 import common as c
-from web_verify import verify_package, verify_served_web
 
 
 def test():
-    print('1. Backend unittest (no Ollama required)')
-    print('2. Real AI smoke test (generate, combine, recombine)')
-    print('3. Full-stack integration test (packaged Web UI)')
-    print('0. Back')
-    choice = input('Select: ').strip()
+    print('\n=== 기능 검증 및 테스트 ===')
+    print('[1] 백엔드 단위 테스트 — 실제 AI 호출 없음')
+    print('[2] 실제 AI 자동 테스트 — 고정 입력으로 생성·조합·재조합 각 1회; 완료 후 종료')
+    print('웹 UI 수동 통합 검증은 프로그램 실행 메뉴 5 → 2에서 진행하세요.')
+    print('[0] 이전 메뉴')
+    choice = input('선택: ').strip()
     if choice == '1':
         c.checked([c.require_venv(), '-m', 'unittest', 'discover', '-s', 'tests', '-v'], cwd=c.BACKEND)
     elif choice == '2':
         smoke_test()
-    elif choice == '3':
-        fullstack_test()
     elif choice != '0':
-        raise RuntimeError('Invalid selection.')
+        raise RuntimeError('잘못된 메뉴 번호입니다.')
 
 
-def fullstack_test():
+def smoke_test():
     s = c.project_settings()
-    if c.MANIFEST.is_file():
-        package = c.ROOT
-    else:
-        mode = 'demo' if s.demo else 'normal'
-        packages = sorted((c.ROOT / 'dist').glob(f'brainstorming-partial-{mode}-*'), reverse=True)
-        packages = [p for p in packages if p.is_dir()]
-        if not packages:
-            raise RuntimeError('No matching partial package. Build one using main menu 8 first.')
-        package = packages[0]
-        print(f'Using latest matching package snapshot: {package}')
-        print('Rebuild using menu 8 after code changes. The source virtual environment is reused.')
-        if input('Test this snapshot? [y/N]: ').strip().lower() != 'y':
-            return
-    verify_package(package, s.demo)
-    smoke_test(package=package)
-
-
-def smoke_test(package=None):
-    s = c.project_settings()
-    web = package is not None
-    backend_dir = Path(package) / 'backend' if web else c.BACKEND
     c.require_venv()
     if c.port_in_use(s.port):
-        raise RuntimeError('Backend port occupied; stop the existing project first.')
-    print(f'Real AI smoke test | mode: {"demo" if s.demo else "normal"} | model: {s.model}', flush=True)
+        raise RuntimeError('백엔드 포트가 사용 중입니다. 기존 서버를 종료하거나 포트를 변경하세요.')
+    print(f'실제 AI 자동 테스트 | mode: {"demo" if s.demo else "normal"} | model: {s.model}', flush=True)
+    print('고정 주제로 생성 2개 → 조합 1개 → 재조합 1개를 각각 검증합니다. 완료하면 서버가 종료됩니다.')
     print(f'FastAPI: {s.url} | Ollama: {s.ollama}', flush=True)
     owned = backend = None
     total_started = time.monotonic()
     try:
-        print('[Setup] Checking Ollama and selected model...', flush=True)
+        print('[준비] Ollama 및 선택 모델 확인...', flush=True)
         owned = c.start_ollama(c.ollama_command(), s.environment())
         c.wait_ready(c.OLLAMA_URL + '/api/tags', 'Ollama', 60, owned)
         if not c.model_installed(s.model):
-            raise RuntimeError(f'Selected model {s.model} missing. Run setup or model download.')
-        print('[Setup] Starting FastAPI...', flush=True)
-        app = 'web_app:app' if web else 'main:app'
-        env_file = str(c.BACKEND_ENV.resolve()) if web else '.env'
-        backend = c.start_owned([c.VENV_PYTHON, '-m', 'uvicorn', app, '--host', '127.0.0.1', '--port', str(s.port), '--env-file', env_file], backend_dir, 'web-smoke' if web else 'smoke', s.environment())
+            raise RuntimeError(f'모델 {s.model}이 없습니다. 메뉴 3에서 다운로드하세요.')
+        print('[준비] FastAPI 시작...', flush=True)
+        backend = c.start_owned([c.VENV_PYTHON, '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', str(s.port), '--env-file', '.env'], c.BACKEND, 'smoke', s.environment())
         c.wait_ready(s.url + '/openapi.json', 'FastAPI', 45, backend)
-        print('[Setup] READY (server availability only).', flush=True)
-
-        if web:
-            run_step('Web readiness', lambda: verify_served_web(s.url))
-        # Browser runs with this same server and fixed frontend build mode.
-        # Match the actual UI count for normal mode; API-only smoke remains lightweight.
-        try:
-            verify_ai_flow(s, count=2 if web and not s.demo else 1)
-        except RuntimeError as exc:
-            if not web:
-                raise
-            print(f'AUTO AI FAILED: {exc}', flush=True)
-            manual_web(s.url)
-            raise RuntimeError('Automatic AI check failed; manual UI check does not override it.') from exc
-        if web:
-            manual_web(s.url)
+        verify_ai_flow(s)
     finally:
         c.stop_owned(backend)
         c.stop_owned(owned)
-        print(f'Total smoke session (including setup/cleanup): {time.monotonic() - total_started:.2f}s')
+        print(f'전체 테스트 시간(준비/종료 포함): {time.monotonic() - total_started:.2f}s')
         c.print_owned_logs(backend, 'FastAPI')
         c.print_owned_logs(owned, 'Ollama')
         if owned is None:
-            print('No CLI-owned Ollama log for this session (existing server or startup failed).')
+            print('No CLI-owned Ollama log (기존 서버 사용 또는 시작 실패).')
         if backend is None:
-            print(f'No CLI-owned FastAPI process for this session. Log directory: {c.RUNTIME}')
+            print(f'FastAPI 실행 로그 폴더: {c.RUNTIME}')
 
 
 def verify_ai_flow(s, count=1):
@@ -111,23 +70,6 @@ def verify_ai_flow(s, count=1):
             raise RuntimeError('Incorrect parent ids after recombine.')
     run_step(f'3/3 Recombine ({label})', recombine)
     print('PASS: real generation, combination, recombination and parent IDs.')
-
-
-def manual_web(url):
-    print(f'Open {url}/ to test the UI (same running backend).')
-    try:
-        if not webbrowser.open(url + '/'):
-            print('Browser did not open automatically. Use the URL above.')
-    except (OSError, webbrowser.Error):
-        print('Open the URL manually.')
-    print('Manual checks: generate cards; select two; combine and recombine; inspect links and errors.')
-    answer = input('Manual UI result [p=pass / f=fail / Enter=not tested]: ').strip().lower()
-    if answer == 'p':
-        print('Manual UI: PASS (user reported).')
-    elif answer == 'f':
-        raise RuntimeError('Manual UI: FAIL (user reported).')
-    else:
-        print('Manual UI: NOT VERIFIED.')
 
 
 def run_step(label, action):

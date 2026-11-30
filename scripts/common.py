@@ -31,6 +31,7 @@ class Settings:
     ollama: str
     port: int
     cors: str
+    debug_raw: bool = False
 
     @property
     def url(self):
@@ -39,8 +40,12 @@ class Settings:
     def environment(self):
         return {**os.environ, 'OLLAMA_DEMO_MODE': str(self.demo).lower(),
                 'OLLAMA_MODEL': self.model, 'OLLAMA_BASE_URL': self.ollama,
-                'CORS_ALLOW_ORIGINS': self.cors, 'OLLAMA_HOST': '127.0.0.1:11434',
-                'APP_PORT': str(self.port)}
+                'CORS_ALLOW_ORIGINS': self.cors, 'OLLAMA_HOST': '127.0.0.1:11434', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
+                'APP_PORT': str(self.port), 'AI_DEBUG_RAW_RESPONSE': str(self.debug_raw).lower()}
+
+
+def mode_label(demo):
+    return "시연 모드 (DEMO)" if demo else "일반 모드 (NORMAL)"
 
 
 def checked(args, **kwargs):
@@ -122,8 +127,8 @@ def install_winget(package, label, url):
     winget = installed_exe('winget.exe')
     if not winget:
         raise RuntimeError(f'WinGet not found. Install {label} from {url}, then retry.')
-    if input(f'Install {label} using WinGet (official package)? [y/N]: ').strip().lower() != 'y':
-        raise RuntimeError('Installation declined.')
+    if input(f'WinGet 공식 패키지로 {label}을 설치하시겠습니까? [y/N]: ').strip().lower() != 'y':
+        raise RuntimeError('설치를 취소했습니다.')
     checked([winget, 'install', '--id', package, '--exact', '--source', 'winget'])
 
 
@@ -133,7 +138,7 @@ def ensure_ollama():
         install_winget('Ollama.Ollama', 'Ollama', 'https://ollama.com/download/windows')
         command = ollama_command()
         if not command:
-            raise RuntimeError('Ollama not found after installation. Reopen CMD and retry.')
+            raise RuntimeError('Ollama를 찾을 수 없습니다. CMD를 다시 열고 시도하세요.')
     return command
 
 
@@ -162,7 +167,7 @@ def package_mode():
 
 
 def choose_mode():
-    choice = input('1. Demo (qwen3:1.7b)  2. Normal (qwen2.5:7b) [1/2, default 1]: ').strip()
+    choice = input('1. 시연 (qwen3:1.7b)  2. 일반 (qwen2.5:7b) [기본 1]: ').strip()
     if choice not in ('', '1', '2'):
         raise RuntimeError('Invalid mode selection.')
     return choice != '2'
@@ -214,12 +219,15 @@ def parse_settings(values):
     cors = values.get('CORS_ALLOW_ORIGINS', DEFAULT_CORS)
     if any(origin.strip() and not re.fullmatch(r'https?://(?:localhost|127\.0\.0\.1)(?::\d{1,5})?', origin.strip()) for origin in cors.split(',')):
         raise RuntimeError('Manager accepts only local HTTP(S) CORS origins, or an empty value.')
-    return Settings(demo, model, OLLAMA_URL, port, cors)
+    debug = values.get('AI_DEBUG_RAW_RESPONSE', 'false')
+    if debug not in ('true', 'false'):
+        raise RuntimeError('AI_DEBUG_RAW_RESPONSE must be true or false.')
+    return Settings(demo, model, OLLAMA_URL, port, cors, debug == 'true')
 
 
 def project_settings():
     if not BACKEND_ENV.is_file():
-        raise RuntimeError('Missing backend/.env. Run initial setup.')
+        raise RuntimeError('backend/.env가 없습니다. 메뉴 2에서 초기 설치하세요.')
     return parse_settings(read_env(BACKEND_ENV))
 
 
@@ -309,13 +317,13 @@ def wait_ready(url, name, seconds=45, process=None):
 
 def start_ollama(ollama, env):
     if get_tags() is not None:
-        print('Using existing Ollama server.')
+        print('기존 Ollama 서버를 재사용합니다.')
         return None
     if port_in_use(11434):
         wait_ready(f'{OLLAMA_URL}/api/tags', 'Existing Ollama', 20)
         return None
     if not ollama:
-        raise RuntimeError('Ollama not found. Run initial setup.')
+        raise RuntimeError('Ollama를 찾을 수 없습니다. 메뉴 2에서 초기 설치하세요.')
     return start_owned([ollama, 'serve'], ROOT, 'ollama', env)
 
 
