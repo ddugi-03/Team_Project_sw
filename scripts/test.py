@@ -1,26 +1,53 @@
 """Run existing backend tests, or a real API smoke test in an owned session."""
 import json
 import time
+import webbrowser
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 import common as c
+from web_verify import verify_package, verify_served_web
 
 
 def test():
     print('1. Backend unittest (no Ollama required)')
     print('2. Real AI smoke test (generate, combine, recombine)')
+    print('3. Full-stack integration test (packaged Web UI)')
     print('0. Back')
     choice = input('Select: ').strip()
     if choice == '1':
         c.checked([c.require_venv(), '-m', 'unittest', 'discover', '-s', 'tests', '-v'], cwd=c.BACKEND)
     elif choice == '2':
         smoke_test()
+    elif choice == '3':
+        fullstack_test()
     elif choice != '0':
         raise RuntimeError('Invalid selection.')
 
 
-def smoke_test():
+def fullstack_test():
     s = c.project_settings()
+    if c.MANIFEST.is_file():
+        package = c.ROOT
+    else:
+        mode = 'demo' if s.demo else 'normal'
+        packages = sorted((c.ROOT / 'dist').glob(f'brainstorming-partial-{mode}-*'), reverse=True)
+        packages = [p for p in packages if p.is_dir()]
+        if not packages:
+            raise RuntimeError('No matching partial package. Build one using main menu 8 first.')
+        package = packages[0]
+        print(f'Using latest matching package snapshot: {package}')
+        print('Rebuild using menu 8 after code changes. The source virtual environment is reused.')
+        if input('Test this snapshot? [y/N]: ').strip().lower() != 'y':
+            return
+    verify_package(package, s.demo)
+    smoke_test(package=package)
+
+
+def smoke_test(package=None):
+    s = c.project_settings()
+    web = package is not None
+    backend_dir = Path(package) / 'backend' if web else c.BACKEND
     c.require_venv()
     if c.port_in_use(s.port):
         raise RuntimeError('Backend port occupied; stop the existing project first.')
@@ -35,25 +62,26 @@ def smoke_test():
         if not c.model_installed(s.model):
             raise RuntimeError(f'Selected model {s.model} missing. Run setup or model download.')
         print('[Setup] Starting FastAPI...', flush=True)
-        backend = c.start_owned([c.VENV_PYTHON, '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', str(s.port), '--env-file', '.env'], c.BACKEND, 'smoke', s.environment())
+        app = 'web_app:app' if web else 'main:app'
+        env_file = str(c.BACKEND_ENV.resolve()) if web else '.env'
+        backend = c.start_owned([c.VENV_PYTHON, '-m', 'uvicorn', app, '--host', '127.0.0.1', '--port', str(s.port), '--env-file', env_file], backend_dir, 'web-smoke' if web else 'smoke', s.environment())
         c.wait_ready(s.url + '/openapi.json', 'FastAPI', 45, backend)
         print('[Setup] READY (server availability only).', flush=True)
 
-        a, b = run_step('1/3 Generate (2 ideas)', lambda: post(s.url, 'generate', {'keyword': '대학생 시간 관리', 'count': 2}, 2))
-        def combine():
-            result, = post(s.url, 'combine', {'selected_ideas': [a, b], 'count': 1}, 1)
-            if result.get('parent_ids') != [a['id'], b['id']]:
-                raise RuntimeError('Incorrect parent ids after combine.')
-            return result
-        result = run_step('2/3 Combine (1 idea)', combine)
-
-        def recombine():
-            final, = post(s.url, 'combine', {'selected_ideas': [a, result], 'count': 1}, 1)
-            if final.get('parent_ids') != [a['id'], result['id']]:
-                raise RuntimeError('Incorrect parent ids after recombine.')
-            return final
-        run_step('3/3 Recombine (1 idea)', recombine)
-        print('PASS: real generation, combination, recombination and parent IDs.')
+        if web:
+            run_step('Web readiness', lambda: verify_served_web(s.url))
+        # Browser runs with this same server and fixed frontend build mode.
+        # Match the actual UI count for normal mode; API-only smoke remains lightweight.
+        try:
+            verify_ai_flow(s, count=2 if web and not s.demo else 1)
+        except RuntimeError as exc:
+            if not web:
+                raise
+            print(f'AUTO AI FAILED: {exc}', flush=True)
+            manual_web(s.url)
+            raise RuntimeError('Automatic AI check failed; manual UI check does not override it.') from exc
+        if web:
+            manual_web(s.url)
     finally:
         c.stop_owned(backend)
         c.stop_owned(owned)
@@ -64,6 +92,42 @@ def smoke_test():
             print('No CLI-owned Ollama log for this session (existing server or startup failed).')
         if backend is None:
             print(f'No CLI-owned FastAPI process for this session. Log directory: {c.RUNTIME}')
+
+
+def verify_ai_flow(s, count=1):
+    a, b = run_step('1/3 Generate (2 ideas)', lambda: post(s.url, 'generate', {'keyword': '대학생 시간 관리', 'count': 2}, 2))
+
+    def combine():
+        results = post(s.url, 'combine', {'selected_ideas': [a, b], 'count': count}, count)
+        if any(result.get('parent_ids') != [a['id'], b['id']] for result in results):
+            raise RuntimeError('Incorrect parent ids after combine.')
+        return results[0]
+    label = '1 idea' if count == 1 else f'{count} ideas'
+    result = run_step(f'2/3 Combine ({label})', combine)
+
+    def recombine():
+        results = post(s.url, 'combine', {'selected_ideas': [a, result], 'count': count}, count)
+        if any(final.get('parent_ids') != [a['id'], result['id']] for final in results):
+            raise RuntimeError('Incorrect parent ids after recombine.')
+    run_step(f'3/3 Recombine ({label})', recombine)
+    print('PASS: real generation, combination, recombination and parent IDs.')
+
+
+def manual_web(url):
+    print(f'Open {url}/ to test the UI (same running backend).')
+    try:
+        if not webbrowser.open(url + '/'):
+            print('Browser did not open automatically. Use the URL above.')
+    except (OSError, webbrowser.Error):
+        print('Open the URL manually.')
+    print('Manual checks: generate cards; select two; combine and recombine; inspect links and errors.')
+    answer = input('Manual UI result [p=pass / f=fail / Enter=not tested]: ').strip().lower()
+    if answer == 'p':
+        print('Manual UI: PASS (user reported).')
+    elif answer == 'f':
+        raise RuntimeError('Manual UI: FAIL (user reported).')
+    else:
+        print('Manual UI: NOT VERIFIED.')
 
 
 def run_step(label, action):
@@ -80,7 +144,7 @@ def run_step(label, action):
 def post(base_url, path, body, count):
     req = Request(base_url + '/api/v1/' + path, data=json.dumps(body).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
     try:
-        # Keep the original CLI request timeout; upstream backend limits are unchanged.
+        # CLI timeout exceeds the bounded backend request time.
         with c.HTTP.open(req, timeout=240) as response:
             data = json.load(response)
     except HTTPError as exc:

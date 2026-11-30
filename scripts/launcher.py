@@ -24,7 +24,7 @@ def launcher():
         print('[4] Execution settings')
         print('[5] Start backend only (Swagger)')
         print('[6] Start packaged web application')
-        print('[7] Tests / real AI smoke test')
+        print('[7] Tests / real AI / Web UI integration')
         print('[8] Build partial package (source checkout only)')
         print('[0] Exit')
         try:

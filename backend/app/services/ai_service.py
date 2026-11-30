@@ -30,7 +30,7 @@ OPTIMIZED_OPTIONS = {
     "top_p": 0.9,
     "repeat_penalty": 1.1,
     "num_ctx": 1024,      # 2048 -> 1024로 축소 (프롬프트가 짧으므로 절반으로 충분)
-    "num_predict": 512,   # 1024 -> 512로 축소 (JSON 3개 생성에 딱 맞는 길이)
+    "num_predict": 512   # 1024 -> 512로 축소 (JSON 3개 생성에 딱 맞는 길이)
 }
 
 
@@ -50,7 +50,7 @@ async def _call_ollama(system_prompt: str, user_prompt: str, task_name: str) -> 
                         prompt=user_prompt,
                         system=system_prompt,
                         format="json",
-                        options=OPTIMIZED_OPTIONS,
+                        options=OPTIMIZED_OPTIONS
                     )
                 except ValueError as e:
                     # BE-B 재시도 정책: Ollama 응답 본문의 JSON 형식 오류도 파싱 실패로 취급.

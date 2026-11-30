@@ -152,10 +152,14 @@ class AutomationTests(unittest.TestCase):
         (self.be/'app').mkdir()
         (self.be/'app/.env').write_text('secret')
         (self.be/'app/__init__.py').touch()
+        (self.be/'app/core').mkdir()
+        (self.be/'app/core/ai_retry.py').touch()
         for filename in ('main.py','web_app.py','requirements.txt'):
             (self.be/filename).touch()
         (self.root/'scripts').mkdir()
         (self.root/'scripts/launcher.py').touch()
+        (self.root/'scripts/test.py').touch()
+        (self.root/'scripts/web_verify.py').touch()
         (self.root/'scripts/python_select.py').touch()
         (self.root/'scripts/run-python.bat').touch()
         (self.root/'docs').mkdir()
@@ -166,7 +170,9 @@ class AutomationTests(unittest.TestCase):
             if args[0]=='run':
                 self.assertEqual(env['VITE_API_BASE_URL'],'/')
                 self.assertEqual(env['VITE_DEMO_MODE'],'true')
-                out=Path(args[-1]);out.mkdir();(out/'index.html').touch()
+                out=Path(args[-1]);out.mkdir()
+                (out/'index.html').write_text('<script type="module" src="/assets/index.js"></script>')
+                (out/'assets').mkdir(); (out/'assets/index.js').write_text('console.log(1)')
         with patch.object(c,'node_command',return_value='node'),patch.object(c,'npm_run',side_effect=npm):
             builder.build()
         result,=list((self.root/'dist').iterdir())
@@ -276,6 +282,41 @@ class SmokeDiagnosticsTests(unittest.TestCase):
             self.assertTrue(err.is_file())
             self.assertTrue(out.name.endswith('.out.log'))
             self.assertTrue(err.name.endswith('.err.log'))
+
+
+class WebIntegrationTests(unittest.TestCase):
+    def test_entry_assets_reject_external_and_missing_module(self):
+        from web_verify import entry_assets
+        for html in ('<html></html>', '<script type="module" src="https://example.com/x.js"></script>',
+                     '<script type="module" src="/../x.js"></script>'):
+            with self.assertRaises(RuntimeError):
+                entry_assets(html)
+        self.assertEqual(entry_assets('<script type="module" src="/assets/x.js"></script>')[0][0], '/assets/x.js')
+
+    def test_web_smoke_uses_packaged_backend_and_same_origin(self):
+        settings = c.Settings(False,'qwen2.5:7b',c.OLLAMA_URL,8000,'')
+        backend = Mock(runtime_log_paths=(Path('web.out.log'),Path('web.err.log')))
+        with patch.object(c,'project_settings',return_value=settings), patch.object(c,'require_venv'), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=backend) as start, patch.object(c,'stop_owned') as stop, patch.object(smoke,'verify_served_web') as static, patch.object(smoke,'verify_ai_flow') as ai, patch.object(smoke,'manual_web') as manual:
+            smoke.smoke_test(package=Path('dist/example'))
+        self.assertIn('web_app:app',start.call_args.args[0])
+        self.assertEqual(start.call_args.args[1],Path('dist/example/backend'))
+        static.assert_called_once_with(settings.url)
+        ai.assert_called_once_with(settings,count=2)
+        manual.assert_called_once_with(settings.url)
+        self.assertEqual([call.args[0] for call in stop.call_args_list],[backend,None])
+
+    def test_manual_not_verified_is_not_pass(self):
+        with patch.object(smoke.webbrowser,'open',return_value=True), patch('builtins.input',return_value=''), contextlib.redirect_stdout(io.StringIO()) as output:
+            smoke.manual_web('http://127.0.0.1:8000')
+        self.assertIn('NOT VERIFIED', output.getvalue())
+        self.assertNotIn('Manual UI: PASS', output.getvalue())
+
+    def test_demo_uses_one_result_in_web_flow(self):
+        settings = c.Settings(True,'qwen3:1.7b',c.OLLAMA_URL,8000,'')
+        backend = Mock(runtime_log_paths=(Path('web.out.log'),Path('web.err.log')))
+        with patch.object(c,'project_settings',return_value=settings), patch.object(c,'require_venv'), patch.object(c,'port_in_use',return_value=False), patch.object(c,'ollama_command'), patch.object(c,'start_ollama',return_value=None), patch.object(c,'wait_ready'), patch.object(c,'model_installed',return_value=True), patch.object(c,'start_owned',return_value=backend), patch.object(c,'stop_owned'), patch.object(smoke,'verify_served_web'), patch.object(smoke,'verify_ai_flow') as ai, patch.object(smoke,'manual_web'):
+            smoke.smoke_test(package=Path('dist/example'))
+        ai.assert_called_once_with(settings,count=1)
 
 
 if __name__ == '__main__':

@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 import common as c
+from web_verify import verify_package
 
 
 def build():
@@ -47,8 +48,7 @@ def build():
         # Vite gives process environment priority over local env files. Same-origin API uses '/'.
         env = {**s.environment(), 'VITE_API_BASE_URL': '/', 'VITE_DEMO_MODE': str(s.demo).lower()}
         c.npm_run(node, ['run', 'build', '--', '--outDir', str(be / 'web')], env=env)
-        if not (be / 'web/index.html').is_file():
-            raise RuntimeError('Frontend build did not produce index.html.')
+        verify_package(target, s.demo)
         final = dist / name
         if final.exists():
             raise RuntimeError('Output directory already exists.')
@@ -56,3 +56,5 @@ def build():
     print(f'BUILD COMPLETE: {final}')
     print('Copy the entire folder to another Windows PC. Run setup.bat once, then start.bat.')
     print('No Node.js required on the target PC. Python and Ollama are still required.')
+
+    return final
