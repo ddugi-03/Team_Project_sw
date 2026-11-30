@@ -1,5 +1,46 @@
 import { create } from 'zustand'
-import { requestIdeas, requestCombination } from '../services/api'
+import { requestIdeas, requestCombination, requestBoardExport, requestBoardValidation } from '../services/api'
+import { downloadBoardFile, readBoardFile } from '../utils/boardFile'
+import { restoreTopicHistory } from '../utils/topicHistory'
+
+const historyKey = 'idea-note:topic-history:v1'
+
+function loadHistory() {
+  if (typeof window === 'undefined') return {}
+  try {
+    return restoreTopicHistory(window.localStorage.getItem(historyKey))
+  } catch {
+    return { historyLoadFailed: true }
+  }
+}
+
+function updateBoard(state, changes) {
+  return {
+    ...changes,
+    history: state.history.map((board) => (
+      board.id === state.activeBoardId ? { ...board, ...changes } : board
+    )),
+  }
+}
+
+function activateNewBoard(state, { topic, ideas, positions }) {
+  const usedIds = new Set(state.history.map((board) => board.id))
+  let id = state.history.length + 1
+  while (usedIds.has(id)) id += 1
+  const board = { id, topic, ideas, positions, createdAt: new Date().toISOString() }
+  return {
+    activeBoardId: id,
+    history: [board, ...state.history],
+    topic,
+    ideas,
+    positions,
+    selectedIds: [],
+  }
+}
+
+export const isEditingLocked = (state) => state.isGenerating || state.isCombining || state.isRestoring
+
+export const isBoardBusy = (state) => isEditingLocked(state) || state.isExporting
 
 const normalize = (items) => items.map((item, index) => ({
   ...item,
@@ -7,10 +48,16 @@ const normalize = (items) => items.map((item, index) => ({
   title: item.title || `아이디어 ${index + 1}`,
   description: item.description || '',
   tags: Array.isArray(item.tags) ? item.tags : [],
+  parentIds: Array.isArray(item.parent_ids) && item.parent_ids.length
+    ? item.parent_ids
+    : item.parentIds?.length ? item.parentIds : undefined,
 }))
 
 const errorMessage = (error) => {
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') return '응답 대기 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.'
   if (error.code === 'ERR_NETWORK') return '서버에 연결할 수 없습니다.'
+  const message = error.response?.data?.error?.message || error.response?.data?.message
+  if (typeof message === 'string' && message.trim()) return message
   if (error.response?.data?.detail) {
     const detail = error.response.data.detail
     return typeof detail === 'string' ? detail : '요청 형식을 확인해 주세요.'
@@ -22,51 +69,129 @@ export const useIdeaStore = create((set, get) => ({
   topic: '',
   ideas: [],
   selectedIds: [],
+  positions: {},
+  history: [],
+  activeBoardId: null,
+  historySaveFailed: false,
+  historyLoadFailed: false,
+  ...loadHistory(),
   isGenerating: false,
   isCombining: false,
+  isExporting: false,
+  isRestoring: false,
   notice: null,
   dismissNotice: () => set({ notice: null }),
+  openBoard: (id) => set((state) => {
+    if (isEditingLocked(state) || id === state.activeBoardId) return state
+    const board = state.history.find((entry) => entry.id === id)
+    if (!board) return state
+    return {
+      activeBoardId: board.id,
+      topic: board.topic,
+      ideas: board.ideas,
+      positions: board.positions,
+      selectedIds: [],
+    }
+  }),
+  moveCard: (id, position) => set((state) => {
+    if (isEditingLocked(state) || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return state
+    if (id !== 'topic' && !state.ideas.some((idea) => idea.id === id)) return {}
+    const next = { x: Math.max(24, position.x), y: Math.max(24, position.y) }
+    const current = state.positions[id]
+    if (current?.x === next.x && current.y === next.y) return state
+    return updateBoard(state, { positions: { ...state.positions, [id]: next } })
+  }),
+  resetPositions: () => set((state) => isEditingLocked(state) ? state : updateBoard(state, { positions: {} })),
   toggleIdea: (id) => set((state) => {
-    if (state.isGenerating || state.isCombining) return {}
+    if (isEditingLocked(state)) return state
     if (state.selectedIds.includes(id)) {
       return { selectedIds: state.selectedIds.filter((value) => value !== id) }
     }
     return { selectedIds: [...state.selectedIds, id] }
   }),
-  clearSelection: () => set((state) => state.isCombining ? {} : { selectedIds: [] }),
+  clearSelection: () => set((state) => state.isCombining || state.isRestoring ? state : { selectedIds: [] }),
+  exportBoard: async () => {
+    const state = get()
+    if (isBoardBusy(state) || state.activeBoardId === null) return
+    set({ isExporting: true, notice: null })
+    try {
+      const board = await requestBoardExport({
+        format: 'idea-note-board',
+        schema_version: 1,
+        topic: state.topic,
+        ideas: state.ideas.map((idea) => ({
+          id: idea.id,
+          title: idea.title,
+          description: idea.description,
+          tags: idea.tags,
+          parent_ids: idea.parentIds ?? idea.parent_ids ?? [],
+          ...(idea.combination_review ? { combination_review: idea.combination_review } : {}),
+        })),
+        positions: state.positions,
+      })
+      downloadBoardFile(board)
+    } catch (error) {
+      set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
+    } finally {
+      set({ isExporting: false })
+    }
+  },
+  restoreBoard: async (file) => {
+    if (isBoardBusy(get())) return
+    set({ isRestoring: true, notice: null })
+    try {
+      const board = await requestBoardValidation(await readBoardFile(file))
+      const ideas = board.ideas.map(({ parent_ids, ...idea }) => ({
+        ...idea,
+        parentIds: parent_ids.length ? parent_ids : undefined,
+      }))
+      set((state) => ({
+        ...activateNewBoard(state, { topic: board.topic, ideas, positions: board.positions }),
+        notice: { type: 'success', text: '보드 파일을 불러왔습니다.' },
+      }))
+    } catch (error) {
+      set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
+    } finally {
+      set({ isRestoring: false })
+    }
+  },
   generateIdeas: async (params) => {
-    if (get().isGenerating || get().isCombining) return
+    if (isEditingLocked(get())) return
+    if (!Number.isInteger(params.count) || params.count < 1 || params.count > 10 || !params.keyword?.trim()) {
+      set({ notice: { type: 'error', text: '주제와 생성 개수(1~10)를 확인해 주세요.' } })
+      return
+    }
     set({ isGenerating: true, notice: null })
     try {
       const result = await requestIdeas(params)
       if (!Array.isArray(result?.ideas) || !result.ideas.length) throw new Error('INVALID_RESPONSE')
-      set({
-        topic: params.keyword,
+      set((state) => activateNewBoard(state, {
+        topic: params.keyword.trim(),
         ideas: normalize(result.ideas),
-        selectedIds: [],
-      })
+        positions: {},
+      }))
     } catch (error) {
       set({ notice: { type: 'error', text: error.message === 'INVALID_RESPONSE' ? '아이디어를 불러오지 못했습니다.' : errorMessage(error) } })
     } finally {
       set({ isGenerating: false })
     }
   },
-  combineIdeas: async () => {
+  combineIdeas: async (direction) => {
     const state = get()
-    if (state.selectedIds.length < 2 || state.isCombining || state.isGenerating) return
+    if (state.selectedIds.length < 2 || isEditingLocked(state)) return
     const parents = state.selectedIds.map((id) => state.ideas.find((idea) => idea.id === id))
     if (parents.some((idea) => !idea)) return
     const ids = [...state.selectedIds]
     set({ isCombining: true, notice: null })
     try {
-      const result = await requestCombination(ids)
+      const result = await requestCombination(parents, direction)
       if (!Array.isArray(result?.ideas) || !result.ideas.length) throw new Error('INVALID_RESPONSE')
       const added = normalize(result.ideas.map((idea) => ({
         ...idea,
-        parentIds: ids,
+        parentIds: idea.parent_ids?.length ? idea.parent_ids : ids,
       })))
       set((current) => ({
-        ideas: [...current.ideas, ...added],
+        ...updateBoard(current, { ideas: [...current.ideas, ...added] }),
         selectedIds: [],
         notice: { type: 'success', text: '결합한 아이디어를 추가했습니다.' },
       }))
@@ -78,3 +203,33 @@ export const useIdeaStore = create((set, get) => ({
     }
   },
 }))
+
+if (typeof window !== 'undefined') {
+  let saveTimer
+
+  const saveHistory = () => {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    const { history, activeBoardId, historySaveFailed } = useIdeaStore.getState()
+    let failed = false
+    try {
+      window.localStorage.setItem(historyKey, JSON.stringify({ history, activeBoardId }))
+    } catch {
+      failed = true
+    }
+    if (failed !== historySaveFailed) useIdeaStore.setState({ historySaveFailed: failed })
+  }
+
+  useIdeaStore.subscribe((state, previous) => {
+    if (state.history === previous.history && state.activeBoardId === previous.activeBoardId) return
+    if (state.activeBoardId === previous.activeBoardId && state.ideas === previous.ideas) {
+      clearTimeout(saveTimer)
+      saveTimer = setTimeout(saveHistory, 200)
+    } else {
+      saveHistory()
+    }
+  })
+  window.addEventListener('pagehide', () => {
+    if (saveTimer !== undefined) saveHistory()
+  })
+}
