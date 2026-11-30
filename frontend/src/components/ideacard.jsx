@@ -1,9 +1,9 @@
-import { useIdeaStore } from '../store/useideastore'
+import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 
 function IdeaCard({ idea, index }) {
   const selectedIds = useIdeaStore((state) => state.selectedIds)
   const toggleIdea = useIdeaStore((state) => state.toggleIdea)
-  const busy = useIdeaStore((state) => state.isGenerating || state.isCombining)
+  const busy = useIdeaStore(isEditingLocked)
   const selected = selectedIds.includes(idea.id)
   const depth = Math.max(0, (idea.level || 1) - 1)
   const shade = Math.min(38, 46 * (1 - Math.exp(-depth / 3)))

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useIdeaStore } from '../store/useideastore'
+import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 
 const clockFormat = new Intl.DateTimeFormat('ko-KR', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -24,7 +24,7 @@ export default function TopicHistory() {
   const history = useIdeaStore((state) => state.history)
   const activeBoardId = useIdeaStore((state) => state.activeBoardId)
   const openBoard = useIdeaStore((state) => state.openBoard)
-  const busy = useIdeaStore((state) => state.isGenerating || state.isCombining)
+  const busy = useIdeaStore(isEditingLocked)
   const saveFailed = useIdeaStore((state) => state.historySaveFailed)
   const loadFailed = useIdeaStore((state) => state.historyLoadFailed)
   const [today, setToday] = useState(() => new Date().toDateString())
@@ -55,10 +55,10 @@ export default function TopicHistory() {
                 type="button"
                 aria-current={board.id === activeBoardId ? 'true' : undefined}
                 disabled={busy}
-                title={board.topic}
+                title={board.topic.trim() ? board.topic : '제목 없는 보드'}
                 onClick={() => openBoard(board.id)}
               >
-                <span className="topic-history-title">{board.topic}</span>
+                <span className="topic-history-title">{board.topic.trim() ? board.topic : '제목 없는 보드'}</span>
                 <TopicTimestamp createdAt={board.createdAt} today={today} />
               </button>
             </li>

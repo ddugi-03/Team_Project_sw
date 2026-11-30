@@ -55,6 +55,26 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   display:flex;
 }
 
+.board-file-actions {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-end;
+  gap:8px;
+}
+
+.board-file-actions button {
+  border:1px solid #dededb;
+  border-radius:4px;
+  padding:8px 12px;
+  background:#fff;
+  color:inherit;
+  font-size:13px;
+}
+
+.board-file-actions button:not(:disabled):hover {
+  background:#f0f0eb;
+}
+
 .header-divider {
   background:#d5d5d5;
   width:1px;
