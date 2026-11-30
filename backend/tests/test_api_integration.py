@@ -84,7 +84,7 @@ class APIIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["format"], "json")
         self.assertEqual(payload["options"], {
             "temperature": temperature, "top_p": 0.9, "repeat_penalty": 1.1,
-            "num_ctx": 1024, "num_predict": 600,
+            "num_ctx": 1024, "num_predict": 800,
         })
         self.client_factory.assert_called_once_with(timeout=60.0)
         return payload
