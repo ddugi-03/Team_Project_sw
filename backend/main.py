@@ -3,6 +3,8 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.ai_retry import (AITimeoutException, AIModelServerException,
+                               ai_timeout_handler, ai_model_server_handler)
 from app.api.v1.router import router as api_v1_router
 from app.core.exceptions import (
     AIResponseParseException,
@@ -37,6 +39,8 @@ def create_app() -> FastAPI:
     application.add_exception_handler(AIResponseParseException, ai_parse_exception_handler)
     application.add_exception_handler(OllamaConnectionException, ollama_conn_exception_handler)
 
+    application.add_exception_handler(AITimeoutException, ai_timeout_handler)
+    application.add_exception_handler(AIModelServerException, ai_model_server_handler)
     application.include_router(api_v1_router)
     return application
 

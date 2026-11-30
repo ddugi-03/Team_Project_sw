@@ -176,15 +176,16 @@ export const useIdeaStore = create((set, get) => ({
       set({ isGenerating: false })
     }
   },
-  combineIdeas: async (direction) => {
+  combineIdeas: async (direction, sourceIds, conditions) => {
     const state = get()
-    if (state.selectedIds.length < 2 || isEditingLocked(state)) return
-    const parents = state.selectedIds.map((id) => state.ideas.find((idea) => idea.id === id))
+    const chosen = sourceIds ?? state.selectedIds
+    if (chosen.length < 2 || isEditingLocked(state)) return
+    const parents = chosen.map((id) => state.ideas.find((idea) => idea.id === id))
     if (parents.some((idea) => !idea)) return
-    const ids = [...state.selectedIds]
+    const ids = [...chosen]
     set({ isCombining: true, notice: null })
     try {
-      const result = await requestCombination(parents, direction)
+      const result = await requestCombination(parents, direction, conditions)
       if (!Array.isArray(result?.ideas) || !result.ideas.length) throw new Error('INVALID_RESPONSE')
       const added = normalize(result.ideas.map((idea) => ({
         ...idea,

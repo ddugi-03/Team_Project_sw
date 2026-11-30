@@ -17,6 +17,8 @@ async def combine(request: IdeaCombineRequest) -> IdeaResponse:
             else IdeaCombineRequest.model_fields["direction"].default
         ),
         count=request.count,
+        overlap_point=request.overlap_point,
+        new_situation=request.new_situation,
     )
 
     return IdeaResponse(

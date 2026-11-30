@@ -174,16 +174,16 @@ class APIIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.ollama_status = 503
         response = await self.api.post("/api/v1/generate", json={"keyword": "학습", "count": 2})
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["error_code"], "OLLAMA_CONNECTION_ERROR")
-        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(response.json()["error_code"], "AI_SERVER_ERROR")
+        self.assertEqual(len(self.requests), 3)
 
     async def test_connection_and_timeout_errors_have_structured_response(self) -> None:
         for error in (httpx.ConnectError, httpx.ReadTimeout):
             with self.subTest(error=error):
                 self.ollama_error = error
                 response = await self.api.post("/api/v1/combine", json={"selected_ideas": self.selected})
-                self.assertEqual(response.status_code, 503)
-                self.assertEqual(response.json()["error_code"], "OLLAMA_CONNECTION_ERROR")
+                self.assertEqual(response.status_code, 504 if error is httpx.ReadTimeout else 503)
+                self.assertEqual(response.json()["error_code"], "AI_TIMEOUT" if error is httpx.ReadTimeout else "OLLAMA_CONNECTION_ERROR")
 
     async def test_be_b_connection_handler_is_registered(self) -> None:
         with patch(

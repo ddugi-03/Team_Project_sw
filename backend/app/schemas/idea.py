@@ -24,6 +24,8 @@ class IdeaCombineRequest(BaseModel):
         description="조합 방향성 및 추가 요구조건"
     )
 
+    overlap_point: Optional[str] = Field(default=None, max_length=2000)
+    new_situation: Optional[str] = Field(default=None, max_length=2000)
     count: int = Field(default=2, ge=1, le=5)
 
     @field_validator("selected_ideas", mode="before")

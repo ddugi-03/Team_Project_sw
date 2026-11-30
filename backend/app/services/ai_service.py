@@ -1,14 +1,13 @@
-import time
-import logging
 import os
-import httpx
 import uuid
 from typing import List, Dict, Any, Optional
 from app.clients.ollama import OllamaClient
 from app.schemas.idea import IdeaItem
-from app.core.exceptions import execute_with_retry, AIResponseParseException, OllamaConnectionException
+from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseException, OllamaConnectionException
 
-logger = logging.getLogger(__name__)
+from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerException
+from app.core import ai_diagnostics as diag
+
 
 # [AI-1 & AI-2 확정] 기본 생성 모델 및 임베딩 모델 규격 통일
 MODEL_NAME = "qwen2.5:7b"
@@ -83,7 +82,6 @@ async def _call_ollama(
     """
     Ollama API 공통 호출, 응답 속도(Latency) 측정 및 JSON 파싱 검증 헬퍼 함수
     """
-    start_time = time.perf_counter()
     generation_settings = {}
     if demo_mode():
         system_prompt = DEMO_SYSTEM_PROMPT
@@ -93,12 +91,15 @@ async def _call_ollama(
     if temperature is not None:
         request_options["temperature"] = temperature
 
+    model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b" if demo_mode() else MODEL_NAME)
+    token = diag.begin("generation" if task_name.startswith("아이디어 생성") else "combination", model, demo_mode(), expected_count)
+    status, error_code = 500, "INTERNAL_ERROR"
     try:
         async with OllamaClient(timeout=60.0) as client:
             async def request_ai_text() -> str:
                 try:
                     data = await client.generate(
-                        model=os.getenv("OLLAMA_MODEL", "qwen3:1.7b" if demo_mode() else MODEL_NAME),
+                        model=model,
                         prompt=user_prompt,
                         system=system_prompt,
                         format=demo_response_schema(expected_count) if demo_mode() else "json",
@@ -107,30 +108,40 @@ async def _call_ollama(
                     )
                 except ValueError as e:
                     raise AIResponseParseException("Ollama HTTP 응답 JSON 형식이 올바르지 않습니다.") from e
+                diag.record_response(data)
+                if not isinstance(data, dict):
+                    raise AIResponseParseException("Ollama 응답이 객체가 아닙니다.")
                 raw_response = data.get("response")
                 if not isinstance(raw_response, str):
                     raise AIResponseParseException("Ollama 응답의 response 필드가 문자열이 아닙니다.")
                 return raw_response
 
-            ideas = await execute_with_retry(request_ai_text, max_retries=3, expected_count=expected_count)
+            def validate(raw):
+                items = parse_and_validate_ai_json(raw)
+                if expected_count is not None and len(items) != expected_count:
+                    raise AIResponseParseException("요청한 아이디어 개수와 응답 개수가 다릅니다.")
+                return items
+            ideas = await retry_ai(request_ai_text, validate)
 
-        elapsed = time.perf_counter() - start_time
-        logger.info(f"[AI Latency] {task_name} 완료: {elapsed:.2f}초 소요")
-        print(f"[AI Latency] {task_name} 완료: {elapsed:.2f}초 소요")
+        status, error_code = 200, None
         return ideas
-
-    except httpx.TimeoutException as e:
-        logger.warning("[AI Timeout] %s (%.2fs)", task_name, time.perf_counter() - start_time)
-        raise OllamaConnectionException("AI 응답 대기 시간을 초과했습니다. 잠시 후 다시 시도해 주세요.") from e
-    except httpx.RequestError as e:
-        logger.warning("[AI Connection Error] %s: %s", task_name, type(e).__name__)
-        raise OllamaConnectionException() from e
-    except httpx.HTTPStatusError as e:
-        elapsed = time.perf_counter() - start_time
-        logger.error(f"[AI Error] {task_name} 실패 ({elapsed:.2f}초): {str(e)}")
-        raise OllamaConnectionException("AI 모델 서버가 요청을 처리하지 못했습니다.") from e
-    except (ValueError, AttributeError, TypeError) as e:
-        raise AIResponseParseException("Ollama 응답 형식이 올바르지 않습니다.") from e
+    except AITimeoutException:
+        status, error_code = 504, "AI_TIMEOUT"
+        raise
+    except AIModelServerException:
+        status, error_code = 503, "AI_SERVER_ERROR"
+        raise
+    except OllamaConnectionException:
+        status, error_code = 503, "OLLAMA_CONNECTION_ERROR"
+        raise
+    except AIResponseParseException:
+        status, error_code = 502, "AI_PARSE_ERROR"
+        raise
+    except (ValueError, AttributeError, TypeError) as exc:
+        status, error_code = 502, "AI_PARSE_ERROR"
+        raise AIResponseParseException("Ollama 응답 형식이 올바르지 않습니다.") from exc
+    finally:
+        diag.end(token, status, error_code)
 
 
 async def generate_ideas_service(

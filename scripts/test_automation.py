@@ -365,5 +365,35 @@ class WebIntegrationTests(unittest.TestCase):
                     runner.select_package(c.Settings(True,c.MODELS[True],c.OLLAMA_URL,8000,''))
 
 
+class EmbeddingLauncherTests(unittest.TestCase):
+    def test_environment_forwards_embedding_settings(self):
+        settings = c.parse_settings({'EMBEDDING_MODEL': 'bge-m3',
+                                     'EMBEDDING_BASE_URL': 'http://localhost:11434'})
+        self.assertEqual(settings.environment()['EMBEDDING_MODEL'], 'bge-m3')
+        self.assertEqual(settings.environment()['EMBEDDING_BASE_URL'], 'http://localhost:11434')
+        with self.assertRaises(RuntimeError):
+            c.parse_settings({'EMBEDDING_MODEL': 'invalid model'})
+
+    def test_embedding_download_enables_config_only_after_success(self):
+        import model
+        settings = c.Settings(True, 'qwen3:1.7b', c.OLLAMA_URL, 8000, '')
+        with patch.object(c, 'ensure_ollama', return_value='ollama'), \
+                patch.object(c, 'start_ollama'), patch.object(c, 'wait_ready'), \
+                patch.object(c, 'stop_owned'), patch.object(c, 'checked') as pull, \
+                patch.object(c, 'model_installed', side_effect=[False, True]), \
+                patch.object(c, 'update_settings') as update:
+            model.download_embedding(settings)
+        self.assertEqual(pull.call_args.args[0], ['ollama', 'pull', 'bge-m3'])
+        update.assert_called_once_with({'EMBEDDING_MODEL': 'bge-m3', 'EMBEDDING_BASE_URL': c.OLLAMA_URL})
+        with patch.object(c, 'ensure_ollama', return_value='ollama'), \
+                patch.object(c, 'start_ollama'), patch.object(c, 'wait_ready'), \
+                patch.object(c, 'stop_owned'), patch.object(c, 'checked'), \
+                patch.object(c, 'model_installed', return_value=False), \
+                patch.object(c, 'update_settings') as update:
+            with self.assertRaises(RuntimeError):
+                model.download_embedding(settings)
+        update.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

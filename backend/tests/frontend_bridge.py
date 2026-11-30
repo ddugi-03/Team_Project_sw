@@ -9,6 +9,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from app.schemas.idea import IdeaItem
 from main import create_app
+from app.api.v1.endpoints.similarity import get_embedding_provider
+
+class TestEmbeddingProvider:
+    model = 'mock-embedding'
+    namespace = ('frontend-contract',)
+
+    async def embed(self, texts):
+        return [[1.0, 0.0] for _ in texts]
 
 payload = json.load(sys.stdin)
 results = [
@@ -16,6 +24,8 @@ results = [
     IdeaItem(title="집중 타이머", description="집중 시간을 관리합니다.", tags=["집중"]),
 ]
 with patch("app.services.ai_service._call_ollama", new_callable=AsyncMock, return_value=results):
-    with TestClient(create_app()) as client:
+    application = create_app()
+    application.dependency_overrides[get_embedding_provider] = lambda: TestEmbeddingProvider()
+    with TestClient(application) as client:
         response = client.post(payload["url"], json=payload["body"])
 print(json.dumps({"status": response.status_code, "data": response.json()}, ensure_ascii=False))

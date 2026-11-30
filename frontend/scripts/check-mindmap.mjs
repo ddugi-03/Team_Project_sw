@@ -4,7 +4,6 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { createServer } from 'vite'
 import { findSimilarIdeas } from '../src/utils/ideaSimilarity.js'
-import { checkIdeaSimilarity } from '../src/utils/checkIdeaSimilarity.js'
 
 // 기본 API 모드의 계약을 검증하기 위해 테스트 안에서 HTTP 응답을 대체합니다.
 const originalAdapter = axios.defaults.adapter
@@ -189,41 +188,35 @@ try {
   }))
   assert.equal(findSimilarIdeas(largeBoard).size, 498)
 
-  const workers = []
-  const results = []
-  const originalWorker = globalThis.Worker
-  globalThis.Worker = class {
-    constructor() { workers.push(this) }
-    postMessage(ideas) { this.ideas = ideas }
-    terminate() { this.terminated = true }
-  }
-  try {
-    const previousBoard = store.getState().activeBoardId
-    const cancel = checkIdeaSimilarity(comparisonIdeas, (value) => results.push(value))
-    assert.deepEqual(results, [])
-    store.getState().openBoard(secondBoardId)
-    assert.notEqual(store.getState().activeBoardId, previousBoard)
-    cancel()
-    workers[0].onmessage({ data: matches })
-    assert.deepEqual(results, [])
-    assert.equal(workers[0].terminated, true)
+  const { checkIdeaSimilarity } = await server.ssrLoadModule('/src/utils/checkIdeaSimilarity.js')
+  const prior = { ...combined, id: 'prior', parentIds: ['schedule', 'garden'] }
+  const target = { ...combined, id: 'new', parentIds: ['schedule', 'garden'] }
+  const board = [existing, unrelated, prior, target]
+  respond = async () => ({ status: 'checked', matches: [{ idea_id: 'prior', score: 0.82, is_similar: true }] })
+  const embedding = await new Promise((resolve) => checkIdeaSimilarity(board, (matches, scores) => resolve({ matches, scores })))
+  assert.deepEqual([...embedding.matches], [['new', 'prior']])
+  assert.equal(embedding.scores.get('new'), 0.82)
+  assert.equal(requests.at(-1).url, '/api/v1/similarity')
+  assert.equal(requests.at(-1).body.threshold, 0.65)
+  assert.deepEqual(requests.at(-1).body.candidates.map((item) => item.id), ['prior'])
+  respond = async () => ({ status: 'unavailable', matches: [] })
+  assert.equal(await new Promise((resolve) => checkIdeaSimilarity(board, resolve)), null)
+  let late
+  respond = () => new Promise((resolve) => { late = resolve })
+  const stale = []
+  const cancel = checkIdeaSimilarity(board, (result) => stale.push(result))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  cancel()
+  late({ status: 'checked', matches: [] })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(stale, [])
 
-    const { ideas: savedIdeas, history: savedHistory } = store.getState()
-    checkIdeaSimilarity(largeBoard, (value) => results.push(value))
-    workers[1].onerror({ preventDefault() {} })
-    assert.deepEqual(results, [null])
-    assert.equal(workers[1].terminated, true)
-    assert.strictEqual(store.getState().ideas, savedIdeas)
-    assert.strictEqual(store.getState().history, savedHistory)
-
-    checkIdeaSimilarity(comparisonIdeas, (value) => results.push(value))
-    workers[2].onmessage({ data: matches })
-    assert.deepEqual(results, [null, matches])
-    assert.equal(workers[2].terminated, true)
-  } finally {
-    if (originalWorker === undefined) delete globalThis.Worker
-    else globalThis.Worker = originalWorker
-  }
+  respond = async () => ({ ideas: [{ ...target, id: 'alternative', parent_ids: target.parentIds }] })
+  const before = store.getState().ideas.length
+  await store.getState().combineIdeas(undefined, [items[0].id, items[1].id], { overlap_point: '겹친 내용', new_situation: '학교 시설 운영' })
+  assert.equal(requests.at(-1).body.new_situation, '학교 시설 운영')
+  assert.deepEqual(requests.at(-1).body.selected_ideas.map((item) => item.id), [items[0].id, items[1].id])
+  assert.equal(store.getState().ideas.length, before + 1)
   console.log('PASS: 긴 카드와 500개 보드 검사, 기록 전환 시 검사 취소, 실패 시 카드 유지 및 재검사')
 } finally {
   delete globalThis.window
