@@ -1,13 +1,17 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import IdeaCard from './ideacard'
+import IdeaComparison from './ideacomparison'
 import CardDragHandle from './carddraghandle'
-import { useIdeaStore } from '../store/useideastore'
-import { layoutIdeas, connection } from '../utils/canvasLayout'
+import { isEditingLocked, useIdeaStore } from '../store/useideastore'
+import { cardWidth, layoutIdeas, connection } from '../utils/canvasLayout'
 import { clampZoom, fitZoom, zoomScroll, minZoom, maxZoom } from '../utils/canvasZoom'
+import { checkIdeaSimilarity } from '../utils/checkIdeaSimilarity'
 
 const baseScale = 0.7
+const emptyComparisons = new Map()
 
 function MindMap() {
+  const hasBoard = useIdeaStore((state) => state.activeBoardId !== null)
   const ideas = useIdeaStore((state) => state.ideas)
   const topic = useIdeaStore((state) => state.topic)
   const selectedIds = useIdeaStore((state) => state.selectedIds)
@@ -15,7 +19,7 @@ function MindMap() {
   const clearSelection = useIdeaStore((state) => state.clearSelection)
   const isGenerating = useIdeaStore((state) => state.isGenerating)
   const isCombining = useIdeaStore((state) => state.isCombining)
-  const busy = isGenerating || isCombining
+  const busy = useIdeaStore(isEditingLocked)
   const positions = useIdeaStore((state) => state.positions)
   const moveCard = useIdeaStore((state) => state.moveCard)
   const resetPositions = useIdeaStore((state) => state.resetPositions)
@@ -23,15 +27,60 @@ function MindMap() {
   const [zoom, setZoom] = useState(1)
   const scale = baseScale * zoom
   const [direction, setDirection] = useState('')
+  const [comparisonId, setComparisonId] = useState(null)
+  const [locatedId, setLocatedId] = useState(null)
+  const [checkAttempt, setCheckAttempt] = useState(0)
+  const [similarityResult, setSimilarityResult] = useState(null)
+  const comparisonTrigger = useRef(null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const pendingScroll = useRef(null)
   const previousIdeas = useRef(null)
-  const { nodes, center, contentBounds, boardWidth, boardHeight } = layoutIdeas(ideas, positions)
+  const { nodes, center, contentBounds, boardWidth, boardHeight } = useMemo(
+    () => layoutIdeas(ideas, positions),
+    [ideas, positions],
+  )
   const { centerX, centerY, width: contentWidth, height: contentHeight } = contentBounds
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  const edges = nodes.flatMap((node) => (node.parentIds || ['topic']).map((id) => ({
-    source: id === 'topic' ? center : byId.get(id), target: node,
-  }))).filter((edge) => edge.source)
+  const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
+  const needsSimilarityCheck = ideas.some((idea, index) => index > 0 && idea.parentIds?.length)
+  const checkFinished = similarityResult?.ideas === ideas && similarityResult.attempt === checkAttempt
+  const isCheckingSimilarity = needsSimilarityCheck && !checkFinished
+  const similarityFailed = needsSimilarityCheck && checkFinished && similarityResult.failed
+  const comparisons = similarityResult?.matches ?? emptyComparisons
+  useEffect(() => {
+    if (!needsSimilarityCheck) return
+    return checkIdeaSimilarity(ideas, (matches) => {
+      setSimilarityResult((previous) => ({
+        ideas,
+        attempt: checkAttempt,
+        failed: matches === null,
+        matches: matches ?? previous?.matches,
+      }))
+    })
+  }, [ideas, needsSimilarityCheck, checkAttempt])
+
+  const newIdea = byId.get(comparisonId)
+  const existingIdea = byId.get(comparisons.get(comparisonId))
+  const comparisonOpen = Boolean(newIdea && existingIdea)
+  const canvasLeft = viewportSize.width / 2
+  const canvasTop = viewportSize.height / 2
+  const comparisonStyle = comparisonOpen ? {
+    left: canvasLeft + (newIdea.x + cardWidth) * scale + 12,
+    top: canvasTop + newIdea.y * scale,
+    width: Math.min(290, Math.max(0, viewportSize.width - 24)),
+    maxHeight: Math.min(480, Math.max(0, viewportSize.height - 24)),
+  } : null
+  const areaWidth = Math.max(
+    boardWidth * scale + viewportSize.width,
+    comparisonStyle ? comparisonStyle.left + comparisonStyle.width + 12 : 0,
+  )
+  const areaHeight = Math.max(
+    boardHeight * scale + viewportSize.height,
+    comparisonStyle ? comparisonStyle.top + comparisonStyle.maxHeight + 12 : 0,
+  )
+  const edges = useMemo(() => nodes.flatMap((node) => (node.parentIds || ['topic']).flatMap((id) => {
+    const source = id === 'topic' ? center : byId.get(id)
+    return source ? [{ source, target: node, path: connection(source, node, nodes) }] : []
+  })), [byId, center, nodes])
 
   const changeZoom = (value, fit = false) => {
     const board = viewport.current
@@ -65,7 +114,7 @@ function MindMap() {
   }, [zoom])
 
   useLayoutEffect(() => {
-    if (isGenerating || ideas.length === 0 || ideas === previousIdeas.current || !viewportSize.width) return
+    if (isGenerating || !hasBoard || ideas === previousIdeas.current || !viewportSize.width) return
     const board = viewport.current
     const last = ideas.at(-1)
     const element = Array.from(board.querySelectorAll('[data-idea-id]')).find((node) => node.dataset.ideaId === last?.id)
@@ -83,9 +132,29 @@ function MindMap() {
       })
     }
     previousIdeas.current = ideas
-  }, [centerX, centerY, ideas, isGenerating, scale, viewportSize.width])
+  }, [centerX, centerY, hasBoard, ideas, isGenerating, scale, viewportSize.width])
 
   const canCombine = selectedIds.length >= 2 && !busy
+
+  const closeComparison = () => {
+    setComparisonId(null)
+    setLocatedId(null)
+    comparisonTrigger.current?.focus()
+  }
+
+  const locateExisting = () => {
+    const board = viewport.current
+    const card = Array.from(board.querySelectorAll('[data-idea-id]'))
+      .find((node) => node.dataset.ideaId === existingIdea.id)
+    if (!card) return
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    board.scrollTo({
+      left: (card.offsetLeft + card.offsetWidth / 2) * scale,
+      top: (card.offsetTop + card.offsetHeight / 2) * scale,
+      behavior,
+    })
+    setLocatedId(existingIdea.id)
+  }
 
   const handleCombine = async (event) => {
     event.preventDefault()
@@ -102,30 +171,68 @@ function MindMap() {
       </div>
       <div className="map-instructions"><span>카드를 선택해 결합하거나, ‘이동’을 드래그해 배치하세요.</span><span>선택 {selectedIds.length}개</span></div>
       <div className="zoom-controls" role="group" aria-label="캔버스 배율 조절">
-        <button type="button" aria-label="캔버스 축소" disabled={busy || !ideas.length || zoom <= minZoom} onClick={() => changeZoom(zoom - 0.1)}>−</button>
+        <button type="button" aria-label="캔버스 축소" disabled={busy || !hasBoard || zoom <= minZoom} onClick={() => changeZoom(zoom - 0.1)}>−</button>
         <output aria-live="polite" aria-label="현재 배율">{Math.round(zoom * 100)}%</output>
-        <button type="button" aria-label="캔버스 확대" disabled={busy || !ideas.length || zoom >= maxZoom} onClick={() => changeZoom(zoom + 0.1)}>+</button>
-        <button type="button" disabled={busy || !ideas.length} onClick={() => changeZoom(1)}>100%</button>
-        <button type="button" disabled={busy || !ideas.length} onClick={() => {
+        <button type="button" aria-label="캔버스 확대" disabled={busy || !hasBoard || zoom >= maxZoom} onClick={() => changeZoom(zoom + 0.1)}>+</button>
+        <button type="button" disabled={busy || !hasBoard} onClick={() => changeZoom(1)}>100%</button>
+        <button type="button" disabled={busy || !hasBoard} onClick={() => {
           const board = viewport.current
           if (board) changeZoom(fitZoom(board.clientWidth, board.clientHeight, contentWidth * baseScale, contentHeight * baseScale), true)
         }}>전체 보기</button>
         <button type="button" disabled={busy || !Object.keys(positions).length} onClick={resetPositions}>자동 배치</button>
       </div>
       <div className="request-status" role="status" aria-live="polite">
-        {busy && <><span className="spinner" aria-hidden="true" /><span>{isGenerating ? '아이디어를 생성하고 있습니다.' : '선택한 아이디어를 결합하고 있습니다.'} AI 응답에 시간이 걸릴 수 있습니다.</span></>}
+        {(isGenerating || isCombining) && <><span className="spinner" aria-hidden="true" /><span>{isGenerating ? '아이디어를 생성하고 있습니다.' : '선택한 아이디어를 결합하고 있습니다.'} AI 응답에 시간이 걸릴 수 있습니다.</span></>}
       </div>
+      <div className="request-status" role="status" aria-live="polite">
+        {!isGenerating && isCheckingSimilarity && <><span className="spinner" aria-hidden="true" /><span>유사 아이디어를 검사하고 있습니다.</span></>}
+      </div>
+      {!isGenerating && similarityFailed && (
+        <div className="request-status similarity-error" role="alert">
+          <span>유사도 검사에 실패했습니다. 생성된 카드는 계속 사용할 수 있습니다.</span>
+          <button type="button" onClick={() => setCheckAttempt((attempt) => attempt + 1)}>다시 검사</button>
+        </div>
+      )}
       <div className="map-viewport" ref={viewport} style={{ '--grid-spacing': `${24 * scale}px` }} tabIndex={0} aria-busy={busy} aria-label="마인드맵 보드. 가로와 세로로 스크롤할 수 있습니다.">
-        {isGenerating ? <div className="loading-board" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <div className="skeleton-card" key={index}><span /><span /><span /><span /></div>)}</div> : ideas.length === 0 ? <div className="empty-state">주제를 입력하면 아이디어가 여기에 표시됩니다.</div> : (
-          <div className="map-scaled-area" style={{ width: boardWidth * scale + viewportSize.width, height: boardHeight * scale + viewportSize.height, backgroundPosition: `${viewportSize.width / 2}px ${viewportSize.height / 2}px` }}>
-          <div className="map-canvas" style={{ left: viewportSize.width / 2, top: viewportSize.height / 2, width: boardWidth, height: boardHeight, transform: `scale(${scale})` }}>
+        {isGenerating ? <div className="loading-board" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <div className="skeleton-card" key={index}><span /><span /><span /><span /></div>)}</div> : !hasBoard ? <div className="empty-state">주제를 입력하면 아이디어가 여기에 표시됩니다.</div> : (
+          <div className="map-scaled-area" style={{ width: areaWidth, height: areaHeight, backgroundPosition: `${canvasLeft}px ${canvasTop}px` }}>
+          <div className="map-canvas" style={{ left: canvasLeft, top: canvasTop, width: boardWidth, height: boardHeight, transform: `scale(${scale})` }}>
             <svg className="map-connections" width={boardWidth} height={boardHeight} aria-hidden="true">
               <defs>{['base', 'combined'].map((kind) => <marker key={kind} id={`arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path className={`arrow-${kind}`} d="M 1 1 L 9 5 L 1 9" fill="none" strokeWidth="1.5" /></marker>)}</defs>
-              {edges.map(({ source, target }) => <path key={`${source.id}-${target.id}`} d={connection(source, target, nodes)} className={target.parentIds ? 'combined-line' : ''} markerEnd={`url(#arrow-${target.parentIds ? 'combined' : 'base'})`} />)}
+              {edges.map(({ source, target, path }) => <path key={JSON.stringify([source.id, target.id])} d={path} className={target.parentIds ? 'combined-line' : ''} markerEnd={`url(#arrow-${target.parentIds ? 'combined' : 'base'})`} />)}
             </svg>
-            <div className="topic-card" style={{ left: center.x, top: center.y }}><CardDragHandle node={center} zoom={scale} viewport={viewport} moveCard={moveCard} disabled={busy} /><span>중심 주제</span><h3>{topic}</h3><div className="topic-rule" /></div>
-            {nodes.map((idea, index) => <div className="map-node" key={idea.id} data-idea-id={idea.id} style={{ left: idea.x, top: idea.y }}><CardDragHandle node={idea} zoom={scale} viewport={viewport} moveCard={moveCard} disabled={busy} /><IdeaCard idea={idea} index={index} /></div>)}
+            <div className="topic-card" style={{ left: center.x, top: center.y }}><CardDragHandle node={center} zoom={scale} viewport={viewport} moveCard={moveCard} disabled={busy} /><span>중심 주제</span><h3>{topic.trim() ? topic : '제목 없는 보드'}</h3><div className="topic-rule" /></div>
+            {nodes.map((idea, index) => (
+              <div
+                className={`map-node ${locatedId === idea.id ? 'comparison-located' : ''}`}
+                key={idea.id}
+                data-idea-id={idea.id}
+                style={{ left: idea.x, top: idea.y }}
+              >
+                <CardDragHandle node={idea} zoom={scale} viewport={viewport} moveCard={moveCard} disabled={busy} />
+                <IdeaCard
+                  idea={idea}
+                  index={index}
+                  comparisonOpen={comparisonOpen && comparisonId === idea.id}
+                  onCompare={comparisons.has(idea.id) ? (event) => {
+                    comparisonTrigger.current = event.currentTarget
+                    setLocatedId(null)
+                    setComparisonId(idea.id)
+                  } : undefined}
+                />
+              </div>
+            ))}
           </div>
+          {comparisonOpen && (
+            <IdeaComparison
+              key={newIdea.id}
+              idea={newIdea}
+              existing={existingIdea}
+              style={comparisonStyle}
+              onClose={closeComparison}
+              onLocate={locateExisting}
+            />
+          )}
           </div>
         )}
       </div>

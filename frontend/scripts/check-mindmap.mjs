@@ -3,6 +3,8 @@ import axios from 'axios'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { createServer } from 'vite'
+import { findSimilarIdeas } from '../src/utils/ideaSimilarity.js'
+import { checkIdeaSimilarity } from '../src/utils/checkIdeaSimilarity.js'
 
 // 기본 API 모드의 계약을 검증하기 위해 테스트 안에서 HTTP 응답을 대체합니다.
 const originalAdapter = axios.defaults.adapter
@@ -138,6 +140,91 @@ try {
   assert.equal(reloaded.getState().ideas.length, 2)
   console.log('PASS: API 계약, 다중 선택·재결합, 중복 요청 차단, 로딩 상태, 타임아웃·오류 알림, 실패 시 카드·선택 보존')
   console.log('PASS: 새 주제 기록, 보드 전환 및 선택 초기화, 카드 배치 복원, 새로고침 후 기록·보드 복원')
+
+  const existing = { id: 'schedule', title: '수업 시간표', description: '수업 시간표와 팀 일정 공유', tags: ['시간표', '공유'] }
+  const unrelated = { ...existing, id: 'garden', title: '반려식물', description: '화분 물주기 알림', tags: ['식물'] }
+  const combined = {
+    id: 'combined', title: '공유 시간표', description: '팀 일정 공유 및 참여 투표',
+    tags: ['시간표', '공유', '투표'], parentIds: [existing.id, unrelated.id],
+  }
+  const different = {
+    id: 'different', title: '책갈피 디자인', description: '종이 책갈피 만들기',
+    tags: ['독서'], parentIds: [existing.id, unrelated.id],
+  }
+  const comparisonIdeas = [existing, unrelated, combined, different]
+  const matches = findSimilarIdeas(comparisonIdeas)
+  assert.deepEqual([...matches], [[combined.id, existing.id]])
+  const { default: IdeaCard } = await server.ssrLoadModule('/src/components/ideacard.jsx')
+  const comparisonMarkup = renderToString(comparisonIdeas.map((idea, index) => createElement(IdeaCard, {
+    key: idea.id, idea, index, onCompare: matches.has(idea.id) ? () => {} : undefined,
+  })))
+  assert.equal((comparisonMarkup.match(/class="similar-idea-badge"/g) || []).length, 1)
+  assert.match(comparisonMarkup, /aria-label="공유 시간표 결합 대상 선택"/)
+  const { default: IdeaComparison } = await server.ssrLoadModule('/src/components/ideacomparison.jsx')
+  const panelMarkup = renderToString(createElement(IdeaComparison, { idea: combined, existing }))
+  for (const label of ['새 아이디어', '기존 아이디어', '기존 카드 위치 보기']) {
+    assert.ok(panelMarkup.includes(label))
+  }
+  assert.doesNotMatch(panelMarkup, /공통점|차이점/)
+  const highlightedTags = [...panelMarkup.matchAll(/class="shared-comparison-tag">([^<]+)</g)].map((match) => match[1])
+  assert.deepEqual(highlightedTags, ['시간표', '공유', '시간표', '공유'])
+  assert.match(panelMarkup, /<span>투표<\/span>/)
+  console.log('PASS: 유사 카드 표시, 결합 선택 버튼 분리, 두 비교 카드의 공통 태그 강조')
+
+  const longIdea = {
+    ...combined,
+    title: '가'.repeat(500),
+    description: '긴 설명 내용입니다. '.repeat(300),
+    tags: Array.from({ length: 50 }, (_, index) => `태그 ${index} ${'가'.repeat(90)}`),
+  }
+  const longPanel = renderToString(createElement(IdeaComparison, { idea: longIdea, existing }))
+  assert.ok(longPanel.includes(longIdea.title) && longPanel.includes(longIdea.description))
+  assert.ok(longPanel.includes(longIdea.tags.at(-1)))
+
+  const largeBoard = Array.from({ length: 500 }, (_, index) => ({
+    ...longIdea,
+    id: String(index),
+    title: `시간표 공유 ${index}`,
+    parentIds: index < 2 ? undefined : ['0', '1'],
+  }))
+  assert.equal(findSimilarIdeas(largeBoard).size, 498)
+
+  const workers = []
+  const results = []
+  const originalWorker = globalThis.Worker
+  globalThis.Worker = class {
+    constructor() { workers.push(this) }
+    postMessage(ideas) { this.ideas = ideas }
+    terminate() { this.terminated = true }
+  }
+  try {
+    const previousBoard = store.getState().activeBoardId
+    const cancel = checkIdeaSimilarity(comparisonIdeas, (value) => results.push(value))
+    assert.deepEqual(results, [])
+    store.getState().openBoard(secondBoardId)
+    assert.notEqual(store.getState().activeBoardId, previousBoard)
+    cancel()
+    workers[0].onmessage({ data: matches })
+    assert.deepEqual(results, [])
+    assert.equal(workers[0].terminated, true)
+
+    const { ideas: savedIdeas, history: savedHistory } = store.getState()
+    checkIdeaSimilarity(largeBoard, (value) => results.push(value))
+    workers[1].onerror({ preventDefault() {} })
+    assert.deepEqual(results, [null])
+    assert.equal(workers[1].terminated, true)
+    assert.strictEqual(store.getState().ideas, savedIdeas)
+    assert.strictEqual(store.getState().history, savedHistory)
+
+    checkIdeaSimilarity(comparisonIdeas, (value) => results.push(value))
+    workers[2].onmessage({ data: matches })
+    assert.deepEqual(results, [null, matches])
+    assert.equal(workers[2].terminated, true)
+  } finally {
+    if (originalWorker === undefined) delete globalThis.Worker
+    else globalThis.Worker = originalWorker
+  }
+  console.log('PASS: 긴 카드와 500개 보드 검사, 기록 전환 시 검사 취소, 실패 시 카드 유지 및 재검사')
 } finally {
   delete globalThis.window
   axios.defaults.adapter = originalAdapter

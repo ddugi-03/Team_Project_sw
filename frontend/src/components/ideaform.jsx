@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { useIdeaStore } from '../store/useideastore'
+import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 
 function IdeaForm() {
   const generateIdeas = useIdeaStore((state) => state.generateIdeas)
   const isGenerating = useIdeaStore((state) => state.isGenerating)
-  const isCombining = useIdeaStore((state) => state.isCombining)
-  const busy = isGenerating || isCombining
+  const busy = useIdeaStore(isEditingLocked)
   const [keyword, setKeyword] = useState('')
   const [count, setCount] = useState(3)
   const [category, setCategory] = useState('일반')

@@ -25,3 +25,13 @@ export const requestCombination = async (ideas, direction) => {
   })
   return data
 }
+
+export const requestBoardExport = async (board) => {
+  const { data } = await api.post('/api/v1/board/export', board)
+  return data
+}
+
+export const requestBoardValidation = async (board) => {
+  const { data } = await api.post('/api/v1/board/validate', board)
+  return data
+}

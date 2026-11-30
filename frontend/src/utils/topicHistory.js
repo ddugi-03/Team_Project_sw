@@ -3,7 +3,7 @@ const nonempty = value => typeof value === 'string' && value.trim().length > 0
 const boardId = value => (Number.isSafeInteger(value) && value > 0) || nonempty(value)
 
 function validBoard(board) {
-  if (!object(board) || !boardId(board.id) || !nonempty(board.topic)
+  if (!object(board) || !boardId(board.id) || typeof board.topic !== 'string'
     || !Array.isArray(board.ideas) || !object(board.positions)) return false
   if (board.createdAt != null && (typeof board.createdAt !== 'string'
     || !Number.isFinite(Date.parse(board.createdAt)))) return false
