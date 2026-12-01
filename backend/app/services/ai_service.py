@@ -3,11 +3,12 @@ import uuid
 from typing import List, Dict, Any, Optional
 from app.clients.ollama import OllamaClient
 from app.schemas.idea import IdeaItem
-from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseException, OllamaConnectionException
+from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseException, OllamaConnectionException, RecombinationConditionException, RecombinationSimilarityException
 
 from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerException
 from app.core import ai_diagnostics as diag
-from app.services.output_quality import require_korean_output, require_elements
+from app.services.output_quality import require_korean_output, require_elements, require_distinct_output
+from app.services.recombination_guard import require_recombination_conditions, require_condition_terms, excluded_terms
 
 
 # Compatibility exports for existing AI-part imports.
@@ -25,7 +26,7 @@ def demo_mode() -> bool:
 DEMO_SYSTEM_PROMPT = """한국어 아이디어를 JSON으로만 답하세요.
 각 아이디어는 title, description, tags 필드를 가집니다. tags는 관련 키워드 3개입니다.
 제목은 15자, 설명은 30자 내외의 완결된 한 문장으로 쓰세요. 설명은 '합니다'로 끝내세요.
-사용자가 바로 쓸 수 있는 구체적인 앱 기능을 제안하세요. 전문용어 나열과 부연 설명은 쓰지 마세요."""
+사용자의 조건을 우선하여 구체적인 제품·서비스·운영 방식을 제안하세요. 앱을 제외하라는 조건이면 앱을 제안하지 마세요. 전문용어 나열과 부연 설명은 쓰지 마세요."""
 
 
 def demo_response_schema(count: int | None) -> dict:
@@ -74,6 +75,10 @@ async def _call_ollama(
     temperature: Optional[float] = None,
     expected_count: int | None = None,
     required_elements: list[str] | None = None,
+    avoid_ideas: list[IdeaItem] | None = None,
+    recombination_condition: str | None = None,
+    originals: list[IdeaItem] | None = None,
+    condition_terms: dict | None = None,
 ) -> List[IdeaItem]:
     """
     Ollama API 공통 호출, 응답 속도(Latency) 측정 및 JSON 파싱 검증 헬퍼 함수
@@ -86,17 +91,21 @@ async def _call_ollama(
     request_options = dict(OPTIMIZED_OPTIONS)
     if temperature is not None:
         request_options["temperature"] = temperature
+    if recombination_condition:
+        request_options['num_ctx'] = 4096
 
     model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b" if demo_mode() else MODEL_NAME)
     token = diag.begin("generation" if task_name.startswith("아이디어 생성") else "combination", model, demo_mode(), expected_count)
     status, error_code = 500, "INTERNAL_ERROR"
+    retry_feedback = ""
     try:
         async with OllamaClient(timeout=60.0) as client:
             async def request_ai_text() -> str:
+                nonlocal retry_feedback
                 try:
                     data = await client.generate(
                         model=model,
-                        prompt=user_prompt,
+                        prompt=user_prompt + retry_feedback,
                         system=system_prompt,
                         format=demo_response_schema(expected_count) if demo_mode() else "json",
                         options=request_options,
@@ -110,16 +119,37 @@ async def _call_ollama(
                 raw_response = data.get("response")
                 if not isinstance(raw_response, str):
                     raise AIResponseParseException("Ollama 응답의 response 필드가 문자열이 아닙니다.")
+                if recombination_condition:
+                    items = parse_and_validate_ai_json(raw_response)
+                    try:
+                        require_korean_output(items)
+                        require_elements(items, required_elements or [])
+                        require_condition_terms(items, (condition_terms or {}).get('include'), (condition_terms or {}).get('exclude'))
+                        require_distinct_output(items, avoid_ideas or [])
+                        if expected_count is not None and len(items) != expected_count:
+                            raise AIResponseParseException('요청한 개수와 응답 개수가 다릅니다.')
+                        await require_recombination_conditions(client, model, items, avoid_ideas or [], recombination_condition, originals or [])
+                    except AIResponseParseException as exc:
+                        retry_feedback = f'\n[재시도 실패 이유] {exc.message[:400]}\n새 조건: {recombination_condition}\n제목만 바꾸지 말고 조건을 충족하는 대상·작동 방법을 설명에 작성하세요.\n'
+                        raise
                 return raw_response
 
             def validate(raw):
+                nonlocal retry_feedback
                 items = parse_and_validate_ai_json(raw)
                 require_korean_output(items)
                 require_elements(items, required_elements or [])
+                require_condition_terms(items, (condition_terms or {}).get('include'), (condition_terms or {}).get('exclude'))
+                if avoid_ideas:
+                    try:
+                        require_distinct_output(items, avoid_ideas)
+                    except AIResponseParseException:
+                        retry_feedback = '\n[재시도] 직전 응답은 기존 설명을 반복하여 거절되었습니다. 제목만 바꾸지 말고 새 사용 상황에 맞춰 대상·작동 방법·혜택을 바꾸세요.\n'
+                        raise
                 if expected_count is not None and len(items) != expected_count:
                     raise AIResponseParseException("요청한 아이디어 개수와 응답 개수가 다릅니다.")
                 return items
-            ideas = await retry_ai(request_ai_text, validate)
+            ideas = await retry_ai(request_ai_text, validate, **({'call_timeout': 120.0} if recombination_condition else {}))
 
         status, error_code = 200, None
         return ideas
@@ -131,6 +161,9 @@ async def _call_ollama(
         raise
     except OllamaConnectionException:
         status, error_code = 503, "OLLAMA_CONNECTION_ERROR"
+        raise
+    except RecombinationConditionException as exc:
+        status, error_code = 502, 'RECOMBINATION_TOO_SIMILAR' if isinstance(exc, RecombinationSimilarityException) else 'RECOMBINATION_CONDITION_NOT_MET'
         raise
     except AIResponseParseException:
         status, error_code = 502, "AI_PARSE_ERROR"
@@ -195,6 +228,9 @@ async def combine_ideas_service(
     overlap_point: Optional[str] = None,
     new_situation: Optional[str] = None,
     required_elements: dict[str, list[str]] | None = None,
+    avoid_ideas: list[IdeaItem] | None = None,
+    must_include: list[str] | None = None,
+    must_avoid: list[str] | None = None,
 ) -> List[IdeaItem]:
     """
     [AI 2] 선택된 2개 이상의 아이디어를 문제·대상·방법 관점으로 결합 (유사 후보 발생 시 다른 방향 재조합 지원)
@@ -260,6 +296,18 @@ async def combine_ideas_service(
             user_prompt += f"\n제외할 중복: {overlap_point or '기존 방식'} / 새 상황: {new_situation or '다른 사용 환경'}"
 
     required_phrases = [phrase for phrases in (required_elements or {}).values() for phrase in phrases]
+    include, exclude = must_include or [], excluded_terms(new_situation, must_avoid)
+    if any(''.join(blocked.casefold().split()) in ''.join(term.casefold().split()) for term in include for blocked in exclude):
+        raise RecombinationConditionException('필수 표현과 제외 조건이 충돌합니다. 조건을 수정해 주세요.')
+    if include:
+        user_prompt += '\n[반드시 제목·설명에 포함할 표현] ' + ', '.join(include)
+    if exclude:
+        user_prompt += '\n[결과에서 제외할 표현·방식] ' + ', '.join(exclude)
+    if new_situation:
+        user_prompt += f'\n[최우선 변경 조건] {new_situation}\n이 조건이 결과 설명에서 구체적인 대상과 작동 방법으로 드러나야 합니다. 기존 설명을 복사하거나 제목만 바꾸지 마세요.'
+    user_prompt += '\n[결합 방식] 다음 중 하나를 사용하세요: A의 문제를 B의 방법으로 해결 / B의 문제를 A의 방법으로 해결 / 원본들의 핵심 요소를 활용한 새로운 작동 방식. 첫 원본이 A, 둘째가 B입니다. 태그만 나열하지 말고 설명에서 문제와 해결 방법이 어떻게 연결되는지 드러내세요.'
+    if avoid_ideas:
+        user_prompt += '\n[반복 금지 결과]\n' + '\n'.join(f'- {idea.title}: {idea.description}' for idea in avoid_ideas)
     if required_phrases:
         user_prompt += "\n다음 원본별 필수 표현을 결과마다 제목 또는 설명에 그대로 포함하고, 각 기능이 함께 작동하는 방식을 설명하세요:\n" + str(required_elements)
 
@@ -269,6 +317,9 @@ async def combine_ideas_service(
         f"아이디어 조합({len(selected_ideas)}개 결합 -> {count}개 생성)", 
         expected_count=count,
         **({"required_elements": required_phrases} if required_phrases else {}),
+        **({"avoid_ideas": avoid_ideas} if avoid_ideas else {}),
+        **({"recombination_condition": new_situation, "originals": selected_ideas} if new_situation else {}),
+        **({"condition_terms": {'include': include, 'exclude': exclude}} if include or exclude else {}),
     )
     
     return [
