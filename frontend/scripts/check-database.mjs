@@ -51,6 +51,7 @@ try {
   await store.getState().saveDatabaseBoard()
   assert.equal(store.getState().databaseTotal, 1)
   assert.equal(store.getState().history[0].serverRevision, 2)
+  window.dispatchEvent(new Event('pagehide'))
   const { useIdeaStore: reloaded } = await server.ssrLoadModule('/src/store/useideastore.js?database-reload')
   assert.equal(reloaded.getState().history[0].serverId, id)
   await reloaded.getState().saveDatabaseBoard()

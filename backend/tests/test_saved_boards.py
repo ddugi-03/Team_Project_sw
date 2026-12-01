@@ -136,3 +136,14 @@ class SavedBoardTests(unittest.TestCase):
         for method in ['GET','PUT','DELETE']:
             result = self.client.options('/api/v1/boards', headers={'Origin':'http://localhost:5173','Access-Control-Request-Method':method})
             self.assertEqual(result.status_code, 200)
+
+    def test_parallel_first_use_initializes_without_losing_either_board(self):
+        gate = threading.Barrier(2)
+        def create():
+            gate.wait(timeout=5)
+            return BoardRepository(self.path).save(self.board)['id']
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(create) for _ in range(2)]
+            keys = [future.result(timeout=10) for future in futures]
+        self.assertEqual(len(set(keys)), 2)
+        self.assertEqual(self.repository.list(10,0)['total'], 2)
