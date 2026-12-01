@@ -48,6 +48,8 @@ jobs:
           npm run lint
           npm run build
           for check in scripts/check-*.mjs; do node "$check"; done
+      - name: Recalculate supplied reference scores (not model reproduction)
+        run: python scripts/evaluate_similarity.py --out .runtime/evaluation/supplied-scores.json
 
   container:
     needs: test

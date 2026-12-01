@@ -1,5 +1,5 @@
 from typing import List, Optional, Literal
-from pydantic import BaseModel, Field, field_validator, ConfigDict
+from pydantic import BaseModel, Field, field_validator, ConfigDict, model_validator
 import uuid
 
 # ==========================================
@@ -23,6 +23,19 @@ class IdeaCombineRequest(BaseModel):
         default="두 아이디어의 장점을 결합하여 새로운 서비스 구상", 
         description="조합 방향성 및 추가 요구조건"
     )
+
+    required_elements: dict[str, list[str]] = Field(default_factory=dict, max_length=6)
+
+    @model_validator(mode="after")
+    def check_required_elements(self):
+        if self.required_elements:
+            if set(self.required_elements) != {idea.id for idea in self.selected_ideas}:
+                raise ValueError("필수 표현은 모든 원본 ID에 하나 이상 지정해 주세요.")
+            for key, phrases in self.required_elements.items():
+                if not 1 <= len(phrases) <= 3 or any(not phrase.strip() or len(phrase) > 80 for phrase in phrases):
+                    raise ValueError("원본별 필수 표현은 1~3개, 각각 1~80자로 지정해 주세요.")
+                self.required_elements[key] = [phrase.strip() for phrase in phrases]
+        return self
 
     overlap_point: Optional[str] = Field(default=None, max_length=2000)
     new_situation: Optional[str] = Field(default=None, max_length=2000)

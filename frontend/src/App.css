@@ -1024,3 +1024,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .idea-comparison form label { display: grid; gap: 6px; font-size: 12px; }
 .idea-comparison textarea { width: 100%; min-height: 64px; box-sizing: border-box; resize: vertical; padding: 8px; font: inherit; }
 .idea-comparison form button { padding: 8px; }
+
+.source-review { width: min(640px, 90vw); max-height: 85vh; overflow: auto; border: 1px solid #bbb; border-radius: 8px; padding: 24px; }
+.source-review::backdrop { background: #0005; }
+.source-review form { display: grid; gap: 12px; margin-top: 16px; }
+.source-review label { display: grid; gap: 8px; }
+.source-review input { padding: 8px; width: 100%; box-sizing: border-box; }
+.source-review blockquote { margin: 12px 0; padding-left: 12px; border-left: 3px solid #bbb; }
+.source-review button { padding: 8px 12px; }

@@ -36,3 +36,10 @@ export const requestSimilarity = async (payload, signal) => {
   const { data } = await api.post('/api/v1/similarity', payload, { signal, timeout: 30000 })
   return data
 }
+
+export const requestSourceReview = async (ideas, result, signal) => {
+  const { data } = await api.post('/api/v1/review', {
+    selected_ideas: ideas.map(toApiIdea), result: toApiIdea(result),
+  }, { signal })
+  return data
+}

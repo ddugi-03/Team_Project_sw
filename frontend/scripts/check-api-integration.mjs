@@ -50,6 +50,16 @@ try {
   })
   assert.deepEqual(store.getState().ideas.at(-1).parentIds, sourceIds)
   console.log('PASS: 실제 FastAPI 계약으로 임베딩 패널 검사·새 조건 재조합 (생성·임베딩 모델만 모킹)')
+  const { requestSourceReview } = await server.ssrLoadModule('/src/services/api.js')
+  const review = await requestSourceReview([first, second], combined)
+  assert.equal(review.result_id, combined.id)
+  assert.equal(review.needs_human_review, true)
+  assert.deepEqual(review.sources.map((source) => source.source_id), [first.id, second.id])
+  await store.getState().combineIdeas(undefined, sourceIds, {
+    required_elements: { [first.id]: ['학습'], [second.id]: ['집중'] },
+  })
+  assert.deepEqual(store.getState().ideas.at(-1).parentIds, sourceIds)
+  console.log('PASS: 실제 FastAPI 계약으로 원본 점검·필수 표현 조합 (모델만 모킹)')
 
   const fixtureUrl = new URL('../../docs/examples/board-v1.json', import.meta.url)
   const fixture = JSON.parse(await readFile(fixtureUrl, 'utf8'))
