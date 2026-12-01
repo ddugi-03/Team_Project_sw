@@ -78,15 +78,21 @@ jobs:
         run: docker build --build-arg DEMO_MODE="$DEMO_MODE" -t idea-note:check .
       - name: Smoke test built image without an AI server
         run: |
-          docker run -d --name idea-note-check -p 127.0.0.1:8080:8000 idea-note:check
-          python3 scripts/container_smoke.py http://127.0.0.1:8080
+          docker volume create idea-note-db-check
+          docker run -d --name idea-note-check -v idea-note-db-check:/app/data -p 127.0.0.1:8080:8000 idea-note:check
+          python3 scripts/database_container_smoke.py seed --state /tmp/idea-note-db-check.json
+          docker rm -f idea-note-check
+          docker run -d --name idea-note-check -v idea-note-db-check:/app/data -p 127.0.0.1:8080:8000 idea-note:check
+          python3 scripts/database_container_smoke.py verify --state /tmp/idea-note-db-check.json
           docker exec idea-note-check python -c "import os; assert os.getuid() != 0"
       - name: Container logs
         if: failure()
         run: docker logs idea-note-check || true
       - name: Remove smoke container
         if: always()
-        run: docker rm -f idea-note-check || true
+        run: |
+          docker rm -f idea-note-check || true
+          docker volume rm idea-note-db-check || true
       - name: Publish tested image to GHCR
         if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
         env:

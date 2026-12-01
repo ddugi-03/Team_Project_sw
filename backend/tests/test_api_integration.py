@@ -297,7 +297,7 @@ class CORSTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("access-control-allow-origin", response.headers)
 
     async def test_unconfigured_method_is_rejected(self) -> None:
-        response = await self.preflight("http://localhost:5173", method="DELETE")
+        response = await self.preflight("http://localhost:5173", method="PATCH")
         self.assertEqual(response.status_code, 400)
 
     async def test_unconfigured_header_is_rejected(self) -> None:

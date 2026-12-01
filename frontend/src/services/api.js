@@ -43,3 +43,10 @@ export const requestSourceReview = async (ideas, result, signal) => {
   }, { signal })
   return data
 }
+
+export const requestSavedBoards = async (offset = 0) => (await api.get('/api/v1/boards', { params: { limit: 50, offset } })).data
+export const requestSavedBoard = async (id) => (await api.get(`/api/v1/boards/${encodeURIComponent(id)}`)).data
+export const requestSaveBoard = async (document, id, revision) => id
+  ? (await api.put(`/api/v1/boards/${encodeURIComponent(id)}`, { document, expected_revision: revision })).data
+  : (await api.post('/api/v1/boards', document)).data
+export const requestDeleteBoard = async (id, revision) => api.delete(`/api/v1/boards/${encodeURIComponent(id)}`, { params: { expected_revision: revision } })

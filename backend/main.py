@@ -31,7 +31,7 @@ def create_app() -> FastAPI:
             for origin in configured_origins.split(",")
             if origin.strip()
         ],
-        allow_methods=["POST"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Content-Type"],
     )
 

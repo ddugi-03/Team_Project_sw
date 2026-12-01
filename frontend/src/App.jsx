@@ -1,6 +1,7 @@
 import './App.css'
 import IdeaForm from './components/ideaform'
 import TopicHistory from './components/topichistory'
+import DatabaseBoards from './components/databaseboards'
 import MindMap from './components/mindmap'
 import { isBoardBusy, useIdeaStore } from './store/useideastore'
 import { useEffect, useRef } from 'react'
@@ -46,6 +47,7 @@ function App() {
         <aside className="input-panel">
           <IdeaForm />
           <TopicHistory />
+          <DatabaseBoards />
         </aside>
         <MindMap key={activeBoardId ?? 'empty'} />
       </main>

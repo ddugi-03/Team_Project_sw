@@ -60,3 +60,8 @@ Thumbs.db
 # Local runtime output and compiled UI
 .runtime/
 backend/web/
+
+# Local SQLite files (not source data)
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
