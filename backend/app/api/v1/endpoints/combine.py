@@ -19,6 +19,7 @@ async def combine(request: IdeaCombineRequest) -> IdeaResponse:
         count=request.count,
         overlap_point=request.overlap_point,
         new_situation=request.new_situation,
+        required_elements=request.required_elements,
     )
 
     return IdeaResponse(

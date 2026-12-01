@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { checkIdeaSimilarity } from '../utils/checkIdeaSimilarity'
 
 const emptyMatches = new Map()
 
 // Keep request lifetime and stale-board handling separate from canvas layout.
 export function useIdeaSimilarity(ideas) {
+  const cache = useRef(new Map())
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   const needsCheck = ideas.some((idea, index) => index > 0 && idea.parentIds?.length)
@@ -14,7 +15,7 @@ export function useIdeaSimilarity(ideas) {
     if (!needsCheck) return
     return checkIdeaSimilarity(ideas, (matches, scores) => {
       setResult({ ideas, attempt, failed: matches === null, matches: matches ?? emptyMatches, scores })
-    })
+    }, { cache: cache.current })
   }, [ideas, needsCheck, attempt])
 
   return {
@@ -22,6 +23,6 @@ export function useIdeaSimilarity(ideas) {
     failed: needsCheck && finished && result.failed,
     matches: finished ? result.matches : emptyMatches,
     scores: finished ? result.scores : undefined,
-    retry: () => setAttempt((value) => value + 1),
+    retry: () => { cache.current.clear(); setAttempt((value) => value + 1) },
   }
 }

@@ -21,7 +21,7 @@ def check(base_url):
             if time.monotonic() >= deadline:
                 raise RuntimeError('Container API did not become ready within 60 seconds.')
             time.sleep(1)
-    for route in ['/api/v1/generate', '/api/v1/combine', '/api/v1/similarity', '/api/v1/board/validate']:
+    for route in ['/api/v1/generate', '/api/v1/combine', '/api/v1/similarity', '/api/v1/review', '/api/v1/board/validate']:
         assert route in schema['paths'], f'Missing API route: {route}'
     with urlopen(base_url + '/', timeout=5) as response:
         html = response.read().decode('utf-8')

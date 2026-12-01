@@ -7,6 +7,7 @@ from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseExcep
 
 from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerException
 from app.core import ai_diagnostics as diag
+from app.services.output_quality import require_korean_output, require_elements
 
 
 # Compatibility exports for existing AI-part imports.
@@ -72,6 +73,7 @@ async def _call_ollama(
     task_name: str,
     temperature: Optional[float] = None,
     expected_count: int | None = None,
+    required_elements: list[str] | None = None,
 ) -> List[IdeaItem]:
     """
     Ollama API 공통 호출, 응답 속도(Latency) 측정 및 JSON 파싱 검증 헬퍼 함수
@@ -112,6 +114,8 @@ async def _call_ollama(
 
             def validate(raw):
                 items = parse_and_validate_ai_json(raw)
+                require_korean_output(items)
+                require_elements(items, required_elements or [])
                 if expected_count is not None and len(items) != expected_count:
                     raise AIResponseParseException("요청한 아이디어 개수와 응답 개수가 다릅니다.")
                 return items
@@ -190,6 +194,7 @@ async def combine_ideas_service(
     count: int = 2,
     overlap_point: Optional[str] = None,
     new_situation: Optional[str] = None,
+    required_elements: dict[str, list[str]] | None = None,
 ) -> List[IdeaItem]:
     """
     [AI 2] 선택된 2개 이상의 아이디어를 문제·대상·방법 관점으로 결합 (유사 후보 발생 시 다른 방향 재조합 지원)
@@ -254,11 +259,16 @@ async def combine_ideas_service(
         if overlap_point or new_situation:
             user_prompt += f"\n제외할 중복: {overlap_point or '기존 방식'} / 새 상황: {new_situation or '다른 사용 환경'}"
 
+    required_phrases = [phrase for phrases in (required_elements or {}).values() for phrase in phrases]
+    if required_phrases:
+        user_prompt += "\n다음 원본별 필수 표현을 결과마다 제목 또는 설명에 그대로 포함하고, 각 기능이 함께 작동하는 방식을 설명하세요:\n" + str(required_elements)
+
     results = await _call_ollama(
         COMMON_SYSTEM_PROMPT, 
         user_prompt, 
         f"아이디어 조합({len(selected_ideas)}개 결합 -> {count}개 생성)", 
-        expected_count=count
+        expected_count=count,
+        **({"required_elements": required_phrases} if required_phrases else {}),
     )
     
     return [

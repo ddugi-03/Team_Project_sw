@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import IdeaCard from './ideacard'
 import IdeaComparison from './ideacomparison'
+import SourceReview from './sourcereview'
 import CardDragHandle from './carddraghandle'
 import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 import { cardWidth, layoutIdeas, connection } from '../utils/canvasLayout'
@@ -28,6 +29,7 @@ function MindMap() {
   const [direction, setDirection] = useState('')
   const [comparisonId, setComparisonId] = useState(null)
   const [locatedId, setLocatedId] = useState(null)
+  const [sourceReviewId, setSourceReviewId] = useState(null)
   const comparisonTrigger = useRef(null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const pendingScroll = useRef(null)
@@ -47,6 +49,9 @@ function MindMap() {
   } = useIdeaSimilarity(ideas)
 
   const newIdea = byId.get(comparisonId)
+  const sourceReviewIdea = byId.get(sourceReviewId)
+  const selectedReviewIdea = selectedIds.length === 1 ? byId.get(selectedIds[0]) : null
+  const reviewParents = sourceReviewIdea?.parentIds?.map((id) => byId.get(id)) || []
   const existingIdea = byId.get(comparisons.get(comparisonId))
   const comparisonOpen = Boolean(newIdea && existingIdea)
   const canvasLeft = viewportSize.width / 2
@@ -243,12 +248,19 @@ function MindMap() {
           />
         </label>
         <div className="map-actions">
+          <button type="button" className="text-button" title="원본이 2~6개인 조합 카드 하나를 선택해 주세요." disabled={busy || !selectedReviewIdea?.parentIds?.length || selectedReviewIdea.parentIds.length > 6}
+            onClick={() => setSourceReviewId(selectedReviewIdea.id)}>원본 반영 점검</button>
           <button className="text-button" type="button" disabled={!selectedIds.length || busy} onClick={clearSelection}>선택 해제</button>
           <button className="primary-button" type="submit" disabled={!canCombine}>
             {isCombining ? <><span className="spinner" aria-hidden="true" /> 결합 중...</> : '선택한 아이디어 결합'}
           </button>
         </div>
       </form>
+      {sourceReviewIdea && reviewParents.length >= 2 && reviewParents.every(Boolean) && <SourceReview
+        key={sourceReviewIdea.id} idea={sourceReviewIdea} sources={reviewParents} busy={busy}
+        onClose={() => setSourceReviewId(null)}
+        onRepair={(required_elements) => combineIdeas('원본별 핵심 기능이 실제로 함께 작동하도록 보완하세요.', sourceReviewIdea.parentIds, { required_elements })}
+      />}
     </section>
   )
 }

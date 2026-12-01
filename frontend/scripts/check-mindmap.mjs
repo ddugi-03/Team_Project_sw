@@ -199,13 +199,27 @@ try {
   assert.equal(requests.at(-1).url, '/api/v1/similarity')
   assert.equal(requests.at(-1).body.threshold, 0.65)
   assert.deepEqual(requests.at(-1).body.candidates.map((item) => item.id), ['prior'])
+  const cache = new Map()
+  const checkWithCache = () => new Promise((resolve) => checkIdeaSimilarity(board, resolve, { cache }))
+  await checkWithCache()
+  const cachedRequests = requests.length
+  await checkWithCache()
+  assert.equal(requests.length, cachedRequests)
+  for (const saved of cache.values()) saved.at = 0
+  await checkWithCache()
+  assert.equal(requests.length, cachedRequests + 1)
+  const { default: SourceReview } = await server.ssrLoadModule('/src/components/sourcereview.jsx')
+  const reviewMarkup = renderToString(createElement(SourceReview, { idea: target, sources: [existing, unrelated] }))
+  assert.ok(reviewMarkup.includes('AI로 원본 반영 점검'))
+  assert.ok(reviewMarkup.includes('표현 포함만으로 의미 반영이 입증되지는 않습니다.'))
   respond = async () => ({ status: 'unavailable', matches: [] })
   assert.equal(await new Promise((resolve) => checkIdeaSimilarity(board, resolve)), null)
   let late
   respond = () => new Promise((resolve) => { late = resolve })
   const stale = []
   const cancel = checkIdeaSimilarity(board, (result) => stale.push(result))
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  for (let step = 0; !late && step < 100; step++) await new Promise((resolve) => setTimeout(resolve, 1))
+  assert.equal(typeof late, 'function')
   cancel()
   late({ status: 'checked', matches: [] })
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -217,6 +231,9 @@ try {
   assert.equal(requests.at(-1).body.new_situation, '학교 시설 운영')
   assert.deepEqual(requests.at(-1).body.selected_ideas.map((item) => item.id), [items[0].id, items[1].id])
   assert.equal(store.getState().ideas.length, before + 1)
+  const required = { [items[0].id]: ['학습'], [items[1].id]: ['일정'] }
+  await store.getState().combineIdeas(undefined, [items[0].id, items[1].id], { required_elements: required })
+  assert.deepEqual(requests.at(-1).body.required_elements, required)
   console.log('PASS: 긴 카드와 500개 보드 검사, 기록 전환 시 검사 취소, 실패 시 카드 유지 및 재검사')
 } finally {
   delete globalThis.window
