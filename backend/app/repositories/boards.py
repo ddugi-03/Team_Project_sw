@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import time
 from uuid import uuid4
 
 from app.schemas.board import BoardDocument
@@ -54,7 +55,17 @@ class BoardRepository:
             connection.execute('PRAGMA foreign_keys=ON')
             version = connection.execute('PRAGMA user_version').fetchone()[0]
             if version == 0:
-                connection.execute('PRAGMA journal_mode=WAL')
+                # Switching journal mode can return BUSY immediately during concurrent first use.
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        connection.execute('PRAGMA journal_mode=WAL')
+                        break
+                    except sqlite3.OperationalError as exc:
+                        code = getattr(exc, 'sqlite_errorcode', 0) & 0xff
+                        if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.02)
                 connection.execute('BEGIN IMMEDIATE')
                 if connection.execute('PRAGMA user_version').fetchone()[0] == 0:
                     for statement in SCHEMA:
