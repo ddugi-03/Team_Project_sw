@@ -1,4 +1,5 @@
 import './App.css'
+import { saveBoardImage } from './utils/boardImage'
 import IdeaForm from './components/ideaform'
 import TopicHistory from './components/topichistory'
 import MindMap from './components/mindmap'
@@ -26,6 +27,19 @@ function App() {
     return autosaver.dispose
   }, [])
 
+  const handleImageSave = async () => {
+    if (busy || activeBoardId === null) return
+    useIdeaStore.setState({ isExporting: true, notice: null })
+    try {
+      await saveBoardImage()
+      useIdeaStore.setState({ notice: { type: 'success', text: '보드 전체를 PNG 이미지로 저장했습니다.' } })
+    } catch (error) {
+      useIdeaStore.setState({ notice: { type: 'error', text: error.message || '이미지 저장에 실패했습니다.' } })
+    } finally {
+      useIdeaStore.setState({ isExporting: false })
+    }
+  }
+
   const handleFileChange = (event) => {
     const file = event.currentTarget.files[0]
     event.currentTarget.value = ''
@@ -48,12 +62,16 @@ function App() {
           {active.syncConflict && <button type="button" disabled={busy} onClick={() => saveCopy({ asNew: true })}>변경 내용을 별도 브레인스토밍으로 보관</button>}
         </div>}
         <div className="board-file-actions" role="group" aria-label="보드 파일">
-          <button type="button" disabled={busy || activeBoardId === null} onClick={exportBoard}>
-            {isExporting ? '저장 중…' : '파일 저장'}
+          <button type="button" disabled={busy || activeBoardId === null} onClick={handleImageSave}>
+            {isExporting ? '저장 중…' : '이미지 저장'}
           </button>
-          <button type="button" disabled={busy} onClick={() => fileInput.current.click()}>
-            {isRestoring ? '검증 중…' : '파일 복원'}
-          </button>
+          <details className="board-file-menu">
+            <summary>작업 파일</summary>
+            <div className="board-file-dropdown">
+              <button type="button" disabled={busy || activeBoardId === null} onClick={exportBoard}>작업 파일 저장 (JSON)</button>
+              <button type="button" disabled={busy} onClick={() => fileInput.current.click()}>{isRestoring ? '검증 중…' : '작업 파일 복원'}</button>
+            </div>
+          </details>
           <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={handleFileChange} />
         </div>
       </header>
