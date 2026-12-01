@@ -1032,3 +1032,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .source-review input { padding: 8px; width: 100%; box-sizing: border-box; }
 .source-review blockquote { margin: 12px 0; padding-left: 12px; border-left: 3px solid #bbb; }
 .source-review button { padding: 8px 12px; }
+
+.database-boards { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ddd; font-size: 12px; }
+.database-boards h2 { font-size: 15px; }
+.database-boards p { color: #666; line-height: 1.5; }
+.database-boards ul { list-style: none; margin: 12px 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.database-boards li { padding: 8px 0; border-bottom: 1px solid #eee; }
+.database-boards button { padding: 6px 8px; font: inherit; }
+.database-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.database-open { display: grid; text-align: left; width: 100%; gap: 4px; margin-bottom: 6px; }
+.database-open strong { overflow-wrap: anywhere; }
+.database-open span { font-size: 11px; color: #666; }

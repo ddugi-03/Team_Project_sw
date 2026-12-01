@@ -14,11 +14,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     OLLAMA_DEMO_MODE=${DEMO_MODE} \
     OLLAMA_BASE_URL=http://host.docker.internal:11434 \
     EMBEDDING_BASE_URL=http://host.docker.internal:11434 \
-    EMBEDDING_MODEL=bge-m3 AI_DEBUG_RAW_RESPONSE=false
+    EMBEDDING_MODEL=bge-m3 AI_DEBUG_RAW_RESPONSE=false \
+    BOARD_DB_PATH=/app/data/idea-note.sqlite3
 WORKDIR /app
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
-    && useradd --create-home --uid 10001 appuser
+    && useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/data && chown appuser:appuser /app/data
 COPY backend/app ./app
 COPY backend/main.py backend/web_app.py ./
 COPY --from=frontend /build/frontend/dist ./web

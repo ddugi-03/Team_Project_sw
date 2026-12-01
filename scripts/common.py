@@ -34,6 +34,7 @@ class Settings:
     debug_raw: bool = False
     embedding_model: str = ""
     embedding_url: str = OLLAMA_URL
+    board_db_path: str = ""
 
     @property
     def url(self):
@@ -44,6 +45,7 @@ class Settings:
                 'OLLAMA_MODEL': self.model, 'OLLAMA_BASE_URL': self.ollama,
                 'CORS_ALLOW_ORIGINS': self.cors, 'OLLAMA_HOST': '127.0.0.1:11434', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8',
                 'EMBEDDING_MODEL': self.embedding_model, 'EMBEDDING_BASE_URL': self.embedding_url,
+                **({'BOARD_DB_PATH': self.board_db_path} if self.board_db_path else {}),
                 'APP_PORT': str(self.port), 'AI_DEBUG_RAW_RESPONSE': str(self.debug_raw).lower()}
 
 
@@ -231,7 +233,10 @@ def parse_settings(values):
     embedding_url = values.get('EMBEDDING_BASE_URL', OLLAMA_URL).rstrip('/')
     if embedding_url not in (OLLAMA_URL, 'http://localhost:11434'):
         raise RuntimeError('Manager supports local embeddings on port 11434 only.')
-    return Settings(demo, model, OLLAMA_URL, port, cors, debug == 'true', embedding_model, embedding_url)
+    board_db_path = values.get('BOARD_DB_PATH', '').strip()
+    if '\x00' in board_db_path:
+        raise RuntimeError('Invalid BOARD_DB_PATH.')
+    return Settings(demo, model, OLLAMA_URL, port, cors, debug == 'true', embedding_model, embedding_url, board_db_path)
 
 
 def project_settings():

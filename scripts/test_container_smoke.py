@@ -10,7 +10,7 @@ import container_smoke as smoke
 class ContainerStartupTests(unittest.TestCase):
     def test_startup_reset_retries_before_checking_real_routes_and_assets(self):
         schema = {'paths': {path: {} for path in ['/api/v1/generate', '/api/v1/combine',
-                  '/api/v1/similarity', '/api/v1/review', '/api/v1/board/validate']}}
+                  '/api/v1/similarity', '/api/v1/review', '/api/v1/board/validate', '/api/v1/boards']}}
         responses = [ConnectionResetError('still starting'),
                      io.BytesIO(json.dumps(schema).encode()),
                      io.BytesIO(b'<script type="module" src="/assets/app.js"></script>'),

@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { requestIdeas, requestCombination, requestBoardExport, requestBoardValidation } from '../services/api'
 import { downloadBoardFile, readBoardFile } from '../utils/boardFile'
+import { requestSavedBoards, requestSavedBoard, requestSaveBoard, requestDeleteBoard } from '../services/api'
+import { toBoardDocument, fromBoardDocument, checkSavedMetadata } from '../utils/boardDocument'
 import { restoreTopicHistory } from '../utils/topicHistory'
 
 const historyKey = 'idea-note:topic-history:v1'
@@ -23,11 +25,13 @@ function updateBoard(state, changes) {
   }
 }
 
-function activateNewBoard(state, { topic, ideas, positions }) {
+function activateNewBoard(state, { topic, ideas, positions, serverId, serverRevision }) {
   const usedIds = new Set(state.history.map((board) => board.id))
   let id = state.history.length + 1
   while (usedIds.has(id)) id += 1
-  const board = { id, topic, ideas, positions, createdAt: new Date().toISOString() }
+  const board = { id, topic, ideas, positions, createdAt: new Date().toISOString(),
+    ...(serverId ? { serverId, serverRevision } : {}),
+  }
   return {
     activeBoardId: id,
     history: [board, ...state.history],
@@ -38,7 +42,7 @@ function activateNewBoard(state, { topic, ideas, positions }) {
   }
 }
 
-export const isEditingLocked = (state) => state.isGenerating || state.isCombining || state.isRestoring
+export const isEditingLocked = (state) => state.isGenerating || state.isCombining || state.isRestoring || state.isDatabaseBusy
 
 export const isBoardBusy = (state) => isEditingLocked(state) || state.isExporting
 
@@ -79,6 +83,81 @@ export const useIdeaStore = create((set, get) => ({
   isCombining: false,
   isExporting: false,
   isRestoring: false,
+  isDatabaseBusy: false,
+  isLoadingDatabase: false,
+  databaseBoards: [],
+  databaseTotal: 0,
+  databaseOffset: 0,
+  databaseRequest: 0,
+  databaseError: '',
+  loadDatabaseBoards: async (offset = 0) => {
+    const request = get().databaseRequest + 1
+    set({ isLoadingDatabase: true, databaseRequest: request, databaseError: '' })
+    try {
+      const result = await requestSavedBoards(offset)
+      if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total)) throw new Error('DB 목록 형식이 올바르지 않습니다.')
+      result.items.forEach(checkSavedMetadata)
+      if (get().databaseRequest === request) set({ databaseBoards: result.items, databaseTotal: result.total, databaseOffset: offset })
+    } catch (error) {
+      if (get().databaseRequest === request) set({ databaseError: error.isAxiosError ? errorMessage(error) : error.message })
+    } finally {
+      if (get().databaseRequest === request) set({ isLoadingDatabase: false })
+    }
+  },
+  saveDatabaseBoard: async ({ asNew = false } = {}) => {
+    const state = get()
+    if (isBoardBusy(state) || state.activeBoardId === null) return
+    const active = state.history.find((board) => board.id === state.activeBoardId)
+    set({ isDatabaseBusy: true, notice: null })
+    try {
+      const saved = checkSavedMetadata(await requestSaveBoard(toBoardDocument(state), asNew ? undefined : active?.serverId, active?.serverRevision))
+      set((current) => ({
+        history: current.history.map((board) => board.id === state.activeBoardId ? { ...board, serverId: saved.id, serverRevision: saved.revision } : board),
+        notice: { type: 'success', text: 'DB에 보드를 저장했습니다.' },
+      }))
+      await get().loadDatabaseBoards()
+      return saved.id
+    } catch (error) {
+      set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
+    } finally {
+      set({ isDatabaseBusy: false })
+    }
+  },
+  openDatabaseBoard: async (id) => {
+    if (isBoardBusy(get())) return
+    set({ isDatabaseBusy: true, notice: null })
+    try {
+      const saved = checkSavedMetadata(await requestSavedBoard(id))
+      set((state) => ({
+        ...activateNewBoard(state, { ...fromBoardDocument(saved.document), serverId: saved.id, serverRevision: saved.revision }),
+        notice: { type: 'success', text: 'DB 보드를 불러왔습니다. 이전 작업은 브라우저 기록에 남아 있습니다.' },
+      }))
+    } catch (error) {
+      set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
+    } finally {
+      set({ isDatabaseBusy: false })
+    }
+  },
+  deleteDatabaseBoard: async (id, revision) => {
+    if (isBoardBusy(get())) return
+    const state = get()
+    set({ isDatabaseBusy: true, notice: null })
+    try {
+      await requestDeleteBoard(id, revision)
+      set((current) => ({
+        history: current.history.map((board) => {
+          if (board.serverId !== id) return board
+          const copy = { ...board }; delete copy.serverId; delete copy.serverRevision; return copy
+        }),
+        notice: { type: 'success', text: 'DB 보드를 삭제했습니다. 브라우저의 작업 사본은 유지됩니다.' },
+      }))
+      await get().loadDatabaseBoards(state.databaseBoards.length === 1 ? Math.max(0, state.databaseOffset - 50) : state.databaseOffset)
+    } catch (error) {
+      set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
+    } finally {
+      set({ isDatabaseBusy: false })
+    }
+  },
   notice: null,
   dismissNotice: () => set({ notice: null }),
   openBoard: (id) => set((state) => {
@@ -115,20 +194,7 @@ export const useIdeaStore = create((set, get) => ({
     if (isBoardBusy(state) || state.activeBoardId === null) return
     set({ isExporting: true, notice: null })
     try {
-      const board = await requestBoardExport({
-        format: 'idea-note-board',
-        schema_version: 1,
-        topic: state.topic,
-        ideas: state.ideas.map((idea) => ({
-          id: idea.id,
-          title: idea.title,
-          description: idea.description,
-          tags: idea.tags,
-          parent_ids: idea.parentIds ?? idea.parent_ids ?? [],
-          ...(idea.combination_review ? { combination_review: idea.combination_review } : {}),
-        })),
-        positions: state.positions,
-      })
+      const board = await requestBoardExport(toBoardDocument(state))
       downloadBoardFile(board)
     } catch (error) {
       set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
@@ -141,12 +207,8 @@ export const useIdeaStore = create((set, get) => ({
     set({ isRestoring: true, notice: null })
     try {
       const board = await requestBoardValidation(await readBoardFile(file))
-      const ideas = board.ideas.map(({ parent_ids, ...idea }) => ({
-        ...idea,
-        parentIds: parent_ids.length ? parent_ids : undefined,
-      }))
       set((state) => ({
-        ...activateNewBoard(state, { topic: board.topic, ideas, positions: board.positions }),
+        ...activateNewBoard(state, fromBoardDocument(board)),
         notice: { type: 'success', text: '보드 파일을 불러왔습니다.' },
       }))
     } catch (error) {

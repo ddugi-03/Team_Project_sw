@@ -15,3 +15,6 @@ router.include_router(board_router)
 router.include_router(similarity_router)
 
 router.include_router(review_router)
+
+from app.api.v1.endpoints.saved_boards import router as saved_boards_router
+router.include_router(saved_boards_router)

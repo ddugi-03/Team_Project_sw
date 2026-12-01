@@ -366,6 +366,10 @@ class WebIntegrationTests(unittest.TestCase):
 
 
 class EmbeddingLauncherTests(unittest.TestCase):
+    def test_database_path_is_forwarded_without_changing_it(self):
+        settings = c.parse_settings({'BOARD_DB_PATH': 'C:/project data/boards.sqlite3'})
+        self.assertEqual(settings.environment()['BOARD_DB_PATH'], 'C:/project data/boards.sqlite3')
+
     def test_environment_forwards_embedding_settings(self):
         settings = c.parse_settings({'EMBEDDING_MODEL': 'bge-m3',
                                      'EMBEDDING_BASE_URL': 'http://localhost:11434'})
