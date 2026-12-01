@@ -1043,3 +1043,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .database-open { display: grid; text-align: left; width: 100%; gap: 4px; margin-bottom: 6px; }
 .database-open strong { overflow-wrap: anywhere; }
 .database-open span { font-size: 11px; color: #666; }
+
+.conversation-sidebar { align-self: start; min-height: 70vh; max-height: calc(100vh - 145px); overflow-y: auto; padding: 20px 16px; }
+.conversations { margin-top: 0; padding-top: 0; border-top: 0; }
+.conversations .new-conversation { width: 100%; padding: 12px; margin-bottom: 22px; border: 1px solid #bbb; background: #f7f7f4; border-radius: 6px; font-weight: 650; }
+.conversations h2 { font-size: 14px; margin: 0 0 12px; }
+.conversations li { position: relative; margin-bottom: 6px; }
+.conversations li > button:first-child { display: grid; gap: 4px; padding-right: 36px; }
+.conversation-meta { font-size: 10px; color: #777; }
+.conversations .conversation-remove { position: absolute; right: 2px; top: 4px; width: auto; padding: 4px; font-size: 10px; opacity: .6; }
+.conversation-delete, .conversation-pages { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; font-size: 12px; }
+.new-brainstorm { display: grid; align-content: center; min-height: 70vh; padding: 40px; background: white; border: 1px solid #dededb; }
+.new-brainstorm .composer, .new-brainstorm > p { width: 100%; max-width: 540px; margin: 0 auto; }
+.new-brainstorm > p { margin-top: 22px; color: #777; font-size: 12px; line-height: 1.6; }
+.autosave-status { margin-left: 20px; color: #777; font-size: 12px; }
+.autosave-status button { margin-left: 8px; font: inherit; }
+@media (width <= 700px) { .conversation-sidebar { max-height: 230px; min-height: 0; } .new-brainstorm { padding: 24px; } }

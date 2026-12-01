@@ -34,5 +34,5 @@ with patch("app.services.ai_service._call_ollama", new_callable=AsyncMock, retur
     application = create_app()
     application.dependency_overrides[get_embedding_provider] = lambda: TestEmbeddingProvider()
     with TestClient(application) as client:
-        response = client.request(payload.get('method', 'POST').upper(), payload['url'], json=payload.get('body'))
+        response = client.request(payload.get('method', 'POST').upper(), payload['url'], json=payload.get('body'), headers=payload.get('headers', {}))
 print(json.dumps({"status": response.status_code, "data": response.json() if response.content else None}, ensure_ascii=False))

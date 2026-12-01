@@ -147,3 +147,17 @@ class SavedBoardTests(unittest.TestCase):
             keys = [future.result(timeout=10) for future in futures]
         self.assertEqual(len(set(keys)), 2)
         self.assertEqual(self.repository.list(10,0)['total'], 2)
+
+    def test_repeated_client_creation_is_idempotent_and_never_overwrites(self):
+        key = '95e2233c-b7d2-4b4a-975a-31db85f986f3'
+        headers = {'X-Client-Board-ID': key}
+        first = self.client.post('/api/v1/boards', json=self.board, headers=headers)
+        repeated = self.client.post('/api/v1/boards', json=self.board, headers=headers)
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(first.json(), repeated.json())
+        self.assertEqual(first.json()['id'], key)
+        self.assertEqual(self.client.get('/api/v1/boards').json()['total'], 1)
+        collision = self.client.post('/api/v1/boards', json={**self.board,'topic':'다른 내용'}, headers=headers)
+        self.assertEqual(collision.status_code, 409)
+        self.assertEqual(self.client.get('/api/v1/boards/'+key).json()['document'], self.board)
+        self.assertEqual(self.client.post('/api/v1/boards', json=self.board, headers={'X-Client-Board-ID':'invalid'}).status_code, 422)
