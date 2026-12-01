@@ -18,6 +18,14 @@ class AIResponseParseException(Exception):
         self.raw_response = raw_response
         super().__init__(self.message)
 
+class RecombinationConditionException(AIResponseParseException):
+    """The requested condition or combination method was not demonstrated."""
+
+
+class RecombinationSimilarityException(RecombinationConditionException):
+    """A valid generated alternative still overlaps the supplied previous cards."""
+
+
 class OllamaConnectionException(Exception):
     """로컬 Ollama 서버 연결 실패 또는 타임아웃 시 발생"""
     def __init__(self, message: str = "AI 모델 서버와 통신할 수 없습니다."):
@@ -98,8 +106,8 @@ async def ai_parse_exception_handler(request: Request, exc: AIResponseParseExcep
     return JSONResponse(
         status_code=status.HTTP_502_BAD_GATEWAY,
         content=ErrorResponse(
-            error_code="AI_PARSE_ERROR",
-            message="AI가 올바른 형식의 아이디어를 생성하지 못했습니다. 다시 시도해 주세요.",
+            error_code=("RECOMBINATION_TOO_SIMILAR" if isinstance(exc, RecombinationSimilarityException) else "RECOMBINATION_CONDITION_NOT_MET") if isinstance(exc, RecombinationConditionException) else "AI_PARSE_ERROR",
+            message=exc.message if isinstance(exc, RecombinationConditionException) else "AI가 올바른 형식의 아이디어를 생성하지 못했습니다. 다시 시도해 주세요.",
             detail=exc.message
         ).model_dump()
     )

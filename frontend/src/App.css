@@ -1089,3 +1089,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   box-shadow:3px 5px 0 rgb(125 108 47 / 12%);
 }
 
+
+.idea-comparison input { width:100%; min-width:0; box-sizing:border-box; padding:8px; font:inherit; border:1px solid #c9c9c1; border-radius:4px; }
+.comparison-term-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.idea-comparison .comparison-term-fields label { display:block; font-size:11px; color:#66665e; }
+.comparison-term-fields label>span { font-size:10px; color:#8b8b82; }
+.idea-comparison .comparison-term-fields input { display:block; margin-top:5px; padding:6px 8px; font-size:11px; background:#fafaf7; }
+.comparison-term-hint { font-size:10px; color:#85857b; }
+.idea-comparison form .comparison-recombine { width:100%; min-height:44px; margin-top:6px; padding:11px 14px; border:1px solid #41483b; border-radius:8px; background:#41483b; color:#fff; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 2px 4px #00000012; }
+.idea-comparison form .comparison-recombine:hover:not(:disabled) { background:#30382b; }
+.idea-comparison form .comparison-recombine:disabled { background:#e5e6df; border-color:#d5d7cc; color:#83877b; cursor:not-allowed; box-shadow:none; }

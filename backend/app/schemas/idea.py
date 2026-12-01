@@ -38,6 +38,24 @@ class IdeaCombineRequest(BaseModel):
         return self
 
     overlap_point: Optional[str] = Field(default=None, max_length=2000)
+    avoid_ideas: List["IdeaItem"] = Field(default_factory=list, max_length=20)
+    must_include: List[str] = Field(default_factory=list, max_length=10)
+    must_avoid: List[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator('must_include', 'must_avoid')
+    @classmethod
+    def validate_condition_terms(cls, values):
+        if any(not value.strip() or len(value) > 80 for value in values):
+            raise ValueError('필수·제외 표현은 각각 1~80자로 입력해 주세요.')
+        return list(dict.fromkeys(value.strip() for value in values))
+
+    @model_validator(mode='after')
+    def no_conflicting_terms(self):
+        included = {''.join(value.casefold().split()) for value in self.must_include}
+        excluded = {''.join(value.casefold().split()) for value in self.must_avoid}
+        if included & excluded:
+            raise ValueError('같은 표현을 필수와 제외에 동시에 지정할 수 없습니다.')
+        return self
     new_situation: Optional[str] = Field(default=None, max_length=2000)
     count: int = Field(default=2, ge=1, le=5)
 

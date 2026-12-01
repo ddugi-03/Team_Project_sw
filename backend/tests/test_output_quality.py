@@ -8,6 +8,7 @@ from app.schemas.idea import IdeaItem
 from app.services import ai_service
 from app.services.source_review import validate_findings
 from app.core.exceptions import AIResponseParseException
+from app.services import recombination_guard
 
 
 def item(key, title=None, description='설명', parents=None):
@@ -15,6 +16,74 @@ def item(key, title=None, description='설명', parents=None):
 
 
 class OutputQualityTests(unittest.IsolatedAsyncioTestCase):
+    def test_explicit_terms_override_an_optimistic_model_judgement(self):
+        bad = IdeaItem(**item('bad', description='앱에서 자전거 이용량과 태양광 발전량을 보여줍니다.'))
+        good = IdeaItem(**item('good', description='학교 자전거 거치대에 태양광 충전 시설을 설치합니다.'))
+        terms = recombination_guard.excluded_terms('앱 대신 학교 시설로 제안', [])
+        self.assertEqual(terms, ['앱'])
+        with self.assertRaises(AIResponseParseException):
+            recombination_guard.require_condition_terms([bad], ['학교', '충전 시설'], terms)
+        recombination_guard.require_condition_terms([good], ['학교', '충전시설'], terms)
+        without = IdeaItem(**item('without', description='앱 없이 학교 충전 시설을 운영합니다.'))
+        recombination_guard.require_condition_terms([without], ['학교'], terms)
+
+    async def test_condition_violation_is_retried_without_trusting_a_reviewer(self):
+        with self.assertRaises(AIResponseParseException):
+            await self.invoke([item('bad', description='앱에서 사용량을 보여줍니다.')] * 3,
+                recombination_condition='앱 대신 시설', condition_terms={'include': [], 'exclude': ['앱']})
+
+    def checked_fixture(self):
+        old = IdeaItem(**item('old', description='앱에서 자전거와 태양광 발전량을 함께 보여줍니다.'))
+        new = IdeaItem(**item('new', description='학교 자전거 거치대에 태양광 패널을 설치하여 전기 자전거를 충전합니다.'))
+        check = dict(index=0, condition_status='met', change_status='changed', combination_mode='a_problem_b_method',
+                     evidence=new.description, reason='자전거의 전력 문제를 태양광으로 해결합니다.')
+        return old, new, check
+
+    def test_same_topic_can_pass_any_of_three_combination_modes_without_embedding_veto(self):
+        old, new, check = self.checked_fixture()
+        for mode in recombination_guard.MODES[:-1]:
+            result = recombination_guard.validate_checks(json.dumps({'checks': [{**check, 'combination_mode': mode}]}), [new], [old])
+            self.assertEqual(result[0]['combination_mode'], mode)
+
+    def test_unmet_condition_paraphrase_unclear_and_invented_evidence_are_rejected(self):
+        old, new, check = self.checked_fixture()
+        for changes in [dict(condition_status='not_met'), dict(condition_status='unclear'), dict(change_status='paraphrase'),
+                        dict(change_status='unclear'), dict(combination_mode='unclear'), dict(evidence='없는 인용'),
+                        dict(evidence=''), dict(index=True)]:
+            with self.subTest(changes=changes), self.assertRaises(AIResponseParseException):
+                recombination_guard.validate_checks(json.dumps({'checks': [{**check, **changes}]}), [new], [old])
+        with self.assertRaises(AIResponseParseException):
+            recombination_guard.validate_checks(json.dumps({'checks': [check, check]}), [new, new], [old])
+
+    async def test_failed_condition_retries_with_feedback_within_generation_budget(self):
+        old, new, check = self.checked_fixture()
+        fake = AsyncMock()
+        fake.__aenter__.return_value = fake
+        generated = {'response': json.dumps({'ideas': [new.model_dump()]})}
+        fake.generate.side_effect = [generated, {'response': json.dumps({'checks': [{**check, 'condition_status': 'not_met'}]})},
+                                     generated, {'response': json.dumps({'checks': [check]})}]
+        with patch.object(ai_service, 'OllamaClient', return_value=fake), patch('app.core.ai_retry.asyncio.sleep', new_callable=AsyncMock):
+            result = await ai_service._call_ollama('system', 'prompt', 'test', expected_count=1,
+                avoid_ideas=[old], recombination_condition='앱 대신 학교 충전 시설', originals=[old, new])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(fake.generate.await_count, 4)
+        self.assertIn('[재시도 실패 이유]', fake.generate.call_args_list[2].kwargs['prompt'])
+        self.assertIn('새 조건', fake.generate.call_args_list[2].kwargs['prompt'])
+
+    async def test_recombination_rejects_copied_description_with_new_title(self):
+        previous = IdeaItem(**item('old', description='교재를 교환합니다.'))
+        results, attempts = await self.invoke([
+            item('copy', title='새로운 제목', description='교재를  교환합니다!'),
+            item('new', description='학교 도서관에 교재 교환대를 설치합니다.'),
+        ], avoid_ideas=[previous])
+        self.assertEqual(attempts, 2)
+        self.assertIn('도서관', results[0].description)
+
+    async def test_repeated_copied_results_are_not_returned(self):
+        previous = IdeaItem(**item('old', description='교재를 교환합니다.'))
+        with self.assertRaises(AIResponseParseException):
+            await self.invoke([item('copy', description=previous.description)] * 3, avoid_ideas=[previous])
+
     async def invoke(self, texts, **kwargs):
         fake = AsyncMock()
         fake.__aenter__.return_value = fake
@@ -41,6 +110,12 @@ class OutputQualityTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceReviewTests(unittest.TestCase):
+    def test_invalid_and_conflicting_condition_terms_are_rejected_before_ai(self):
+        payload = dict(selected_ideas=[item('a'), item('b')])
+        with TestClient(create_app()) as client, patch.object(ai_service, '_call_ollama', new_callable=AsyncMock) as call:
+            for invalid in [dict(must_include=[' ']), dict(must_avoid=['가' * 81]), dict(must_include=['앱'], must_avoid=['앱'])]:
+                self.assertEqual(client.post('/api/v1/combine', json={**payload, **invalid}).status_code, 422)
+            call.assert_not_awaited()
     def test_findings_require_all_sources_and_real_quotations(self):
         findings = [dict(source_id='a', status='reflected', evidence='코디 추천', reason='코디 기능을 설명합니다.'),
                     dict(source_id='b', status='missing', evidence='', reason='세탁 기능이 보이지 않습니다.')]
