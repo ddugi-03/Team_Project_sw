@@ -117,6 +117,23 @@ try {
     await reloaded.getState().openDatabaseBoard(savedSession.serverId)
     assert.equal(reloaded.getState().activeBoardId, sessionId)
     assert.deepEqual(reloaded.getState().positions[cardId], { x: 360, y: 240 })
+    const { requestSavedBoard } = await server.ssrLoadModule('/src/services/api.js')
+    assert.equal(reloaded.getState().updateIdea(cardId, { title: '직접 편집한 제목', description: '직접 수정한 설명입니다.', tags: ['수정'] }, sessionId), true)
+    await autosaver.flush(sessionId)
+    let persisted = await requestSavedBoard(savedSession.serverId)
+    assert.equal(persisted.document.ideas.find((idea) => idea.id === cardId).title, '직접 편집한 제목')
+    assert.equal(reloaded.getState().deleteIdea(cardId, sessionId, [cardId]), true)
+    await autosaver.flush(sessionId)
+    persisted = await requestSavedBoard(savedSession.serverId)
+    assert.equal(persisted.document.ideas.some((idea) => idea.id === cardId), false)
+    const lastId = reloaded.getState().ideas[0].id
+    assert.equal(reloaded.getState().deleteIdea(lastId, sessionId, [lastId]), true)
+    await autosaver.flush(sessionId)
+    persisted = await requestSavedBoard(savedSession.serverId)
+    assert.deepEqual(persisted.document.ideas, [])
+    reloaded.getState().newBoard()
+    await reloaded.getState().openDatabaseBoard(savedSession.serverId)
+    assert.deepEqual(reloaded.getState().ideas, [])
   } finally { autosaver.dispose() }
   console.log('PASS: 실제 SQLite 생성·수정·새로고침·복원·삭제, 부모·위치 보존, 오래된 수정/삭제 거절, 실패 시 작업 유지, 늦은 목록 무시')
 } finally {

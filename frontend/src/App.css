@@ -1099,3 +1099,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .idea-comparison form .comparison-recombine { width:100%; min-height:44px; margin-top:6px; padding:11px 14px; border:1px solid #41483b; border-radius:8px; background:#41483b; color:#fff; font-size:13px; font-weight:600; cursor:pointer; box-shadow:0 2px 4px #00000012; }
 .idea-comparison form .comparison-recombine:hover:not(:disabled) { background:#30382b; }
 .idea-comparison form .comparison-recombine:disabled { background:#e5e6df; border-color:#d5d7cc; color:#83877b; cursor:not-allowed; box-shadow:none; }
+
+.card-actions { position:absolute; top:-16px; left:8px; z-index:2; display:flex; gap:4px; }
+.card-actions button { padding:4px 9px; border:1px solid #c9c1b1; border-radius:4px; background:#f5f1e8; color:#625c4e; font-size:11px; cursor:pointer; }
+.card-actions button:hover:not(:disabled) { background:#e9e5da; }
+.card-actions button:disabled { opacity:.55; cursor:not-allowed; }
+.card-dialog { width:min(520px,calc(100vw - 40px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:1px solid #cccfc3; border-radius:14px; padding:24px; background:#fff; color:#333; }
+.card-dialog::backdrop { background:#0006; }
+.card-dialog form { display:grid; gap:16px; margin-top:16px; }
+.card-dialog form>label:not(.card-delete-agreement) { display:grid; gap:7px; font-size:13px; font-weight:600; }
+.card-dialog input:not([type=checkbox]),.card-dialog textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #d4d6cc; border-radius:7px; font:inherit; font-weight:400; }
+.card-dialog textarea { resize:vertical; min-height:140px; }
+.card-dialog p { margin:0; line-height:1.6; overflow-wrap:anywhere; }
+.card-dialog-note { font-size:12px; color:#75776e; }
+.card-delete-list { margin:0; padding-left:22px; max-height:180px; overflow:auto; font-size:13px; }
+.card-delete-agreement { display:flex; align-items:center; gap:8px; font-size:13px; }
+.card-dialog-buttons { display:flex; gap:8px; justify-content:flex-end; }
+.card-dialog-buttons button { min-height:40px; padding:9px 18px; border:1px solid #d4d6cc; border-radius:7px; background:#fff; cursor:pointer; }
+.card-dialog-buttons .card-save-confirm { background:#41483b; color:#fff; border-color:#41483b; }
+.card-dialog-buttons .card-delete-confirm { background:#b33c34; color:#fff; border-color:#b33c34; }
+.card-dialog-buttons button:disabled { opacity:.45; cursor:not-allowed; }
+.card-dialog-error { color:#a32b24; font-size:13px; }

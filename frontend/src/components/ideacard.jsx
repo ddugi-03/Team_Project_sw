@@ -1,6 +1,6 @@
 import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 
-function IdeaCard({ idea, index, onCompare, comparisonOpen }) {
+function IdeaCard({ idea, index, onCompare, comparisonOpen, onEdit, onDelete }) {
   const selectedIds = useIdeaStore((state) => state.selectedIds)
   const toggleIdea = useIdeaStore((state) => state.toggleIdea)
   const busy = useIdeaStore(isEditingLocked)
@@ -31,6 +31,10 @@ function IdeaCard({ idea, index, onCompare, comparisonOpen }) {
         <span className="card-description">{idea.description}</span>
         <span className="tags">{idea.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>
       </button>
+      <div className="card-actions" aria-label={`${idea.title} 관리`}>
+        <button type="button" aria-label={`${idea.title} 편집`} disabled={busy} onClick={onEdit}>편집</button>
+        <button type="button" aria-label={`${idea.title} 삭제`} disabled={busy} onClick={onDelete}>삭제</button>
+      </div>
       {onCompare && (
         <button
           type="button"
