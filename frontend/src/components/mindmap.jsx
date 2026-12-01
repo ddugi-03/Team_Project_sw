@@ -3,6 +3,8 @@ import IdeaCard from './ideacard'
 import IdeaComparison from './ideacomparison'
 import SourceReview from './sourcereview'
 import CardDragHandle from './carddraghandle'
+import BoardDesign from './boarddesign'
+import { useBoardDesign } from '../hooks/useBoardDesign'
 import { isEditingLocked, useIdeaStore } from '../store/useideastore'
 import { cardWidth, layoutIdeas, connection } from '../utils/canvasLayout'
 import { clampZoom, fitZoom, zoomScroll, minZoom, maxZoom } from '../utils/canvasZoom'
@@ -11,6 +13,7 @@ import { useIdeaSimilarity } from '../hooks/useIdeaSimilarity'
 const baseScale = 0.7
 
 function MindMap() {
+  const [design, setDesign] = useBoardDesign()
   const hasBoard = useIdeaStore((state) => state.activeBoardId !== null)
   const ideas = useIdeaStore((state) => state.ideas)
   const topic = useIdeaStore((state) => state.topic)
@@ -186,6 +189,7 @@ function MindMap() {
         <p>아이디어 보드</p>
       </div>
       <div className="map-instructions"><span>빈 공간을 끌어 이동 · Ctrl + 휠로 확대·축소 · 카드의 ‘이동’을 끌어 배치</span><span>선택 {selectedIds.length}개</span></div>
+      <BoardDesign design={design} setDesign={setDesign} />
       <div className="zoom-controls" role="group" aria-label="캔버스 배율 조절">
         <button type="button" aria-label="캔버스 축소" disabled={busy || !hasBoard || zoom <= minZoom} onClick={() => changeZoom(zoom - 0.1)}>−</button>
         <output aria-live="polite" aria-label="현재 배율">{Math.round(zoom * 100)}%</output>
@@ -210,7 +214,7 @@ function MindMap() {
         </div>
       )}
       <div
-        className={`map-viewport${panning ? ' is-panning' : ''}`}
+        className={`map-viewport card-style-${design.card} board-color-${design.background} board-pattern-${design.pattern}${panning ? ' is-panning' : ''}`}
         ref={viewport}
         style={{ '--grid-spacing': `${24 * scale}px` }}
         tabIndex={0}
@@ -240,8 +244,8 @@ function MindMap() {
           <div className="map-scaled-area" style={{ width: areaWidth, height: areaHeight, backgroundPosition: `${canvasLeft}px ${canvasTop}px` }}>
           <div className="map-canvas" style={{ left: canvasLeft, top: canvasTop, width: boardWidth, height: boardHeight, transform: `scale(${scale})` }}>
             <svg className="map-connections" width={boardWidth} height={boardHeight} aria-hidden="true">
-              <defs>{['base', 'combined'].map((kind) => <marker key={kind} id={`arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path className={`arrow-${kind}`} d="M 1 1 L 9 5 L 1 9" fill="none" strokeWidth="1.5" /></marker>)}</defs>
-              {edges.map(({ source, target, path }) => <path key={JSON.stringify([source.id, target.id])} d={path} className={target.parentIds ? 'combined-line' : ''} markerEnd={`url(#arrow-${target.parentIds ? 'combined' : 'base'})`} />)}
+              <defs>{['base', 'combined'].map((kind) => <marker key={kind} id={`arrow-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path className={`arrow-${kind}`} d={`M 1 1 L 9 5 L 1 9${design.arrow === 'solid' ? ' Z' : ''}`} fill={design.arrow === 'solid' ? (kind === 'base' ? '#bebeb8' : '#b3a184') : 'none'} strokeWidth="1.5" /></marker>)}</defs>
+              {edges.map(({ source, target, path }) => <path key={JSON.stringify([source.id, target.id])} d={path} className={target.parentIds ? 'combined-line' : ''} markerEnd={design.arrow === 'none' ? undefined : `url(#arrow-${target.parentIds ? 'combined' : 'base'})`} />)}
             </svg>
             <div className="topic-card" style={{ left: center.x, top: center.y }}><CardDragHandle node={center} zoom={scale} viewport={viewport} moveCard={moveCard} disabled={busy} /><span>중심 주제</span><h3>{topic.trim() ? topic : '제목 없는 보드'}</h3><div className="topic-rule" /></div>
             {nodes.map((idea, index) => (
