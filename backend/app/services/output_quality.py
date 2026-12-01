@@ -5,6 +5,17 @@ import unicodedata
 from app.core.exceptions import AIResponseParseException, RecombinationSimilarityException
 
 FOREIGN_SCRIPT = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af\u3040-\u30ff\uff66-\uff9f]')
+DANGLING_ENDING = re.compile(r'(?:[가-힣]{2,}(?:을|를|의|에서|으로)|(?:방식|방법)에|하여|하며|하고|해서|하도록|면서|으며|있고|위해|통해|그리고|하지만|또는|때문에|함께)$')
+
+
+def require_complete_descriptions(ideas):
+    """Catch explicit Korean dangling endings; this is not a grammar guarantee."""
+    for idea in ideas:
+        text = idea.description.strip()
+        ending = text.rstrip(' .!?。\"\'”’)]}')
+        if text.endswith(('...', '…')) or DANGLING_ENDING.search(ending) or text.count('(') > text.count(')'):
+            raise AIResponseParseException('아이디어 설명이 문장 중간에서 끊겼습니다. 핵심만 짧게 정리하여 완결된 문장으로 다시 작성해 주세요.')
+
 
 def require_korean_output(ideas):
     for idea in ideas:
