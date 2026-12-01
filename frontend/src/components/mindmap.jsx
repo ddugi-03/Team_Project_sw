@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import IdeaCard from './ideacard'
 import IdeaComparison from './ideacomparison'
 import SourceReview from './sourcereview'
@@ -24,6 +24,16 @@ function MindMap() {
   const moveCard = useIdeaStore((state) => state.moveCard)
   const resetPositions = useIdeaStore((state) => state.resetPositions)
   const viewport = useRef(null)
+  const pan = useRef(null)
+  const [panning, setPanning] = useState(false)
+  const endPan = (event) => {
+    if (pan.current?.pointerId !== event.pointerId) return
+    pan.current = null
+    setPanning(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
   const [zoom, setZoom] = useState(1)
   const scale = baseScale * zoom
   const [direction, setDirection] = useState('')
@@ -75,7 +85,7 @@ function MindMap() {
     return source ? [{ source, target: node, path: connection(source, node, nodes) }] : []
   })), [byId, center, nodes])
 
-  const changeZoom = (value, fit = false) => {
+  const changeZoom = useCallback((value, fit = false) => {
     const board = viewport.current
     const nextZoom = fit ? value : clampZoom(value)
     if (!board) return
@@ -89,7 +99,20 @@ function MindMap() {
     }
     pendingScroll.current = position
     setZoom(nextZoom)
-  }
+  }, [centerX, centerY, scale, zoom])
+
+  useEffect(() => {
+    const board = viewport.current
+    const handleWheel = (event) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      if (busy || !hasBoard || event.deltaY === 0) return
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? board.clientHeight : 1)
+      changeZoom(zoom * Math.exp(-Math.max(-200, Math.min(200, pixels)) * 0.002))
+    }
+    board.addEventListener('wheel', handleWheel, { passive: false })
+    return () => board.removeEventListener('wheel', handleWheel)
+  }, [busy, changeZoom, hasBoard, zoom])
 
   useLayoutEffect(() => {
     const board = viewport.current
@@ -162,7 +185,7 @@ function MindMap() {
         <div><h2>AI Brainstorming Canvas <span>{ideas.length}</span></h2></div>
         <p>아이디어 보드</p>
       </div>
-      <div className="map-instructions"><span>카드를 선택해 결합하거나, ‘이동’을 드래그해 배치하세요.</span><span>선택 {selectedIds.length}개</span></div>
+      <div className="map-instructions"><span>빈 공간을 끌어 이동 · Ctrl + 휠로 확대·축소 · 카드의 ‘이동’을 끌어 배치</span><span>선택 {selectedIds.length}개</span></div>
       <div className="zoom-controls" role="group" aria-label="캔버스 배율 조절">
         <button type="button" aria-label="캔버스 축소" disabled={busy || !hasBoard || zoom <= minZoom} onClick={() => changeZoom(zoom - 0.1)}>−</button>
         <output aria-live="polite" aria-label="현재 배율">{Math.round(zoom * 100)}%</output>
@@ -186,7 +209,33 @@ function MindMap() {
           <button type="button" onClick={retrySimilarity}>다시 검사</button>
         </div>
       )}
-      <div className="map-viewport" ref={viewport} style={{ '--grid-spacing': `${24 * scale}px` }} tabIndex={0} aria-busy={busy} aria-label="마인드맵 보드. 가로와 세로로 스크롤할 수 있습니다.">
+      <div
+        className={`map-viewport${panning ? ' is-panning' : ''}`}
+        ref={viewport}
+        style={{ '--grid-spacing': `${24 * scale}px` }}
+        tabIndex={0}
+        aria-busy={busy}
+        aria-label="마인드맵 보드. 빈 공간을 드래그하거나 방향키로 이동하세요."
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0 || pan.current ||
+              event.target.closest('.map-node, .topic-card, #idea-comparison, button, input, textarea, select, a, [role="dialog"]')) return
+          event.preventDefault()
+          const board = event.currentTarget
+          board.focus({ preventScroll: true })
+          board.setPointerCapture(event.pointerId)
+          pan.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: board.scrollLeft, top: board.scrollTop }
+          setPanning(true)
+        }}
+        onPointerMove={(event) => {
+          const start = pan.current
+          if (!start || start.pointerId !== event.pointerId) return
+          event.currentTarget.scrollLeft = start.left - (event.clientX - start.x)
+          event.currentTarget.scrollTop = start.top - (event.clientY - start.y)
+        }}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
+        onLostPointerCapture={endPan}
+      >
         {isGenerating ? <div className="loading-board" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <div className="skeleton-card" key={index}><span /><span /><span /><span /></div>)}</div> : !hasBoard ? <div className="empty-state">주제를 입력하면 아이디어가 여기에 표시됩니다.</div> : (
           <div className="map-scaled-area" style={{ width: areaWidth, height: areaHeight, backgroundPosition: `${canvasLeft}px ${canvasTop}px` }}>
           <div className="map-canvas" style={{ left: canvasLeft, top: canvasTop, width: boardWidth, height: boardHeight, transform: `scale(${scale})` }}>
