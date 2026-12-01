@@ -1,0 +1,20 @@
+name: idea-note
+services:
+  app:
+    image: ${APP_IMAGE:-ghcr.io/ddugi-03/team_project_sw:dev-demo}
+    build:
+      context: .
+      args:
+        DEMO_MODE: ${DEMO_MODE:-true}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8000"
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+      EMBEDDING_BASE_URL: http://host.docker.internal:11434
+      CORS_ALLOW_ORIGINS: ""
+      AI_DEBUG_RAW_RESPONSE: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
