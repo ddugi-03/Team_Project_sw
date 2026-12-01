@@ -1124,3 +1124,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .comparison-feedback { margin-top:20px; padding-top:18px; border-top:1px solid #d7d9ce; }
 .comparison-feedback form>label>span { font-size:14px; font-weight:650; color:#41483b; }
 .comparison-feedback form { margin-bottom:0; }
+
+.board-file-menu { position:relative; font-size:13px; }
+.board-file-menu summary { cursor:pointer; padding:10px 12px; border:1px solid #deded8; border-radius:4px; background:white; }
+.board-file-dropdown { position:absolute; right:0; top:100%; z-index:50; min-width:210px; padding:8px; background:white; border:1px solid #deded8; box-shadow:0 6px 20px #0001; display:grid; gap:6px; }
