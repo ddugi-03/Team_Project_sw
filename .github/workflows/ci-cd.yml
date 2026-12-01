@@ -39,6 +39,7 @@ jobs:
           cd backend
           python -m unittest discover -s tests -q
           python -m unittest discover -s ../scripts -p test_automation.py -q
+          python -m unittest discover -s ../scripts -p test_container_smoke.py -q
       - name: Frontend lint, build and contract checks
         working-directory: frontend
         env:

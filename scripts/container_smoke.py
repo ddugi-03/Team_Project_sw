@@ -17,7 +17,7 @@ def check(base_url):
             with urlopen(base_url + '/openapi.json', timeout=3) as response:
                 schema = json.load(response)
             break
-        except (URLError, TimeoutError, json.JSONDecodeError):
+        except (URLError, TimeoutError, ConnectionError, json.JSONDecodeError):
             if time.monotonic() >= deadline:
                 raise RuntimeError('Container API did not become ready within 60 seconds.')
             time.sleep(1)
