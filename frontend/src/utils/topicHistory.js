@@ -50,6 +50,10 @@ export function restoreTopicHistory(raw) {
       if (!validBoard(board) || seen.has(board.id)) return false
       seen.add(board.id)
       return true
+    }).map(board => {
+      const localRevision = Number.isSafeInteger(board.localRevision) && board.localRevision > 0 ? board.localRevision : 1
+      const savedLocalRevision = Number.isSafeInteger(board.savedLocalRevision) && board.savedLocalRevision >= 0 && board.savedLocalRevision <= localRevision ? board.savedLocalRevision : 0
+      return { ...board, localRevision, savedLocalRevision, autoSaving: false }
     })
     const active = history.find(board => board.id === saved.activeBoardId) ?? history[0]
     return {

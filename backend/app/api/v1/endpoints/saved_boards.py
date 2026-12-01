@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import sqlite3
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import ValidationError
 from app.repositories.boards import get_board_repository, BoardNotFound, BoardConflict
 from app.schemas.board import BoardDocument
@@ -25,9 +25,9 @@ def database_errors():
 
 
 @router.post('', response_model=SavedBoardSummary, status_code=201)
-def create_board(document: BoardDocument, repository=Depends(get_board_repository)):
+def create_board(document: BoardDocument, client_id: UUID | None = Header(default=None, alias="X-Client-Board-ID"), repository=Depends(get_board_repository)):
     with database_errors():
-        return repository.save(document)
+        return repository.save(document, client_id=str(client_id) if client_id else None)
 
 
 @router.get('', response_model=SavedBoardList)

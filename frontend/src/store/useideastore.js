@@ -20,7 +20,7 @@ function updateBoard(state, changes) {
   return {
     ...changes,
     history: state.history.map((board) => (
-      board.id === state.activeBoardId ? { ...board, ...changes } : board
+      board.id === state.activeBoardId ? { ...board, ...changes, localRevision: (board.localRevision ?? 1) + 1 } : board
     )),
   }
 }
@@ -30,7 +30,8 @@ function activateNewBoard(state, { topic, ideas, positions, serverId, serverRevi
   let id = state.history.length + 1
   while (usedIds.has(id)) id += 1
   const board = { id, topic, ideas, positions, createdAt: new Date().toISOString(),
-    ...(serverId ? { serverId, serverRevision } : {}),
+    ...(serverId ? { serverId, serverRevision } : { pendingServerId: crypto.randomUUID() }),
+    localRevision: 1, savedLocalRevision: serverId ? 1 : 0,
   }
   return {
     activeBoardId: id,
@@ -76,6 +77,7 @@ export const useIdeaStore = create((set, get) => ({
   positions: {},
   history: [],
   activeBoardId: null,
+  draftEpoch: 0,
   historySaveFailed: false,
   historyLoadFailed: false,
   ...loadHistory(),
@@ -108,12 +110,14 @@ export const useIdeaStore = create((set, get) => ({
     const state = get()
     if (isBoardBusy(state) || state.activeBoardId === null) return
     const active = state.history.find((board) => board.id === state.activeBoardId)
+    if (active?.autoSaving) return
     set({ isDatabaseBusy: true, notice: null })
     try {
-      const saved = checkSavedMetadata(await requestSaveBoard(toBoardDocument(state), asNew ? undefined : active?.serverId, active?.serverRevision))
+      const saved = checkSavedMetadata(await requestSaveBoard(toBoardDocument(state), asNew ? undefined : active?.serverId, active?.serverRevision,
+        asNew ? crypto.randomUUID() : active?.pendingServerId))
       set((current) => ({
-        history: current.history.map((board) => board.id === state.activeBoardId ? { ...board, serverId: saved.id, serverRevision: saved.revision } : board),
-        notice: { type: 'success', text: 'DB에 보드를 저장했습니다.' },
+        history: current.history.map((board) => board.id === state.activeBoardId ? { ...board, serverId: saved.id, serverRevision: saved.revision, savedLocalRevision: active?.localRevision ?? 1, syncError: '', syncConflict: false } : board),
+        notice: { type: 'success', text: '브레인스토밍을 보관했습니다.' },
       }))
       await get().loadDatabaseBoards()
       return saved.id
@@ -125,13 +129,21 @@ export const useIdeaStore = create((set, get) => ({
   },
   openDatabaseBoard: async (id) => {
     if (isBoardBusy(get())) return
+    const existing = get().history.find((board) => board.serverId === id)
+    if (existing && ((existing.localRevision ?? 1) > (existing.savedLocalRevision ?? 0) || existing.autoSaving)) {
+      get().openBoard(existing.id)
+      return
+    }
     set({ isDatabaseBusy: true, notice: null })
     try {
       const saved = checkSavedMetadata(await requestSavedBoard(id))
-      set((state) => ({
-        ...activateNewBoard(state, { ...fromBoardDocument(saved.document), serverId: saved.id, serverRevision: saved.revision }),
-        notice: { type: 'success', text: 'DB 보드를 불러왔습니다. 이전 작업은 브라우저 기록에 남아 있습니다.' },
-      }))
+      const contents = fromBoardDocument(saved.document)
+      set((state) => {
+        const local = state.history.find((board) => board.serverId === id)
+        if (!local) return activateNewBoard(state, { ...contents, serverId: saved.id, serverRevision: saved.revision })
+        const board = { ...local, ...contents, serverRevision: saved.revision, localRevision: 1, savedLocalRevision: 1, autoSaving: false, syncError: '', syncConflict: false }
+        return { ...contents, activeBoardId: board.id, selectedIds: [], history: state.history.map((entry) => entry.id === board.id ? board : entry) }
+      })
     } catch (error) {
       set({ notice: { type: 'error', text: error.isAxiosError ? errorMessage(error) : error.message } })
     } finally {
@@ -158,6 +170,9 @@ export const useIdeaStore = create((set, get) => ({
       set({ isDatabaseBusy: false })
     }
   },
+  newBoard: () => set((state) => isBoardBusy(state) ? state : { activeBoardId: null, draftEpoch: state.draftEpoch + 1, topic: '', ideas: [], positions: {}, selectedIds: [], notice: null }),
+  retryAutosave: (id) => set((state) => ({ history: state.history.map((board) => board.id === id && !board.syncConflict
+    ? { ...board, autosaveRetry: (board.autosaveRetry ?? 0) + 1, syncError: '' } : board) })),
   notice: null,
   dismissNotice: () => set({ notice: null }),
   openBoard: (id) => set((state) => {

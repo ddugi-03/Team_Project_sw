@@ -32,7 +32,7 @@ def create_app() -> FastAPI:
             if origin.strip()
         ],
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Client-Board-ID"],
     )
 
     # BE-A: BE-B가 이미 구현한 예외 핸들러를 앱에 등록(구현 자체는 변경하지 않음).

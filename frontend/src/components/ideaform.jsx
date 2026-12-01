@@ -17,7 +17,7 @@ function IdeaForm() {
 
   return (
     <section className="composer">
-      <h2>새 주제</h2>
+      <h2>새 브레인스토밍</h2>
       <form onSubmit={handleSubmit}>
         <fieldset disabled={busy}>
         <label htmlFor="keyword" className="field-label">주제 또는 키워드</label>

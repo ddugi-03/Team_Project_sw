@@ -91,12 +91,18 @@ class BoardRepository:
         connection.executemany('INSERT INTO positions VALUES (?, ?, ?, ?)', [
             (key, node, position.x, position.y) for node, position in document.positions.items()])
 
-    def save(self, document, key=None, expected_revision=None):
+    def save(self, document, key=None, expected_revision=None, client_id=None):
         document = BoardDocument.model_validate(document)
         now = datetime.now(timezone.utc).isoformat()
         with self.connection(write=True) as connection:
             if key is None:
-                key = str(uuid4())
+                key = client_id or str(uuid4())
+                if client_id:
+                    previous = connection.execute('SELECT * FROM boards WHERE id=?', (key,)).fetchone()
+                    if previous is not None:
+                        if self.read_document(connection, previous).model_dump() != document.model_dump():
+                            raise BoardConflict()
+                        return self.metadata(previous, len(document.ideas))
                 connection.execute('INSERT INTO boards VALUES (?, ?, ?, ?, ?, ?, ?)',
                     (key, document.topic, document.format, document.schema_version, 1, now, now))
             else:
@@ -123,18 +129,23 @@ class BoardRepository:
             row = connection.execute('SELECT * FROM boards WHERE id=?', (key,)).fetchone()
             if row is None:
                 raise BoardNotFound()
-            parents = {}
-            for edge in connection.execute('SELECT * FROM edges WHERE board_id=? ORDER BY child_id, sort_order', (key,)):
-                parents.setdefault(edge['child_id'], []).append(edge['parent_id'])
-            ideas = [dict(id=idea['id'], title=idea['title'], description=idea['description'],
-                         tags=json.loads(idea['tags_json']), parent_ids=parents.get(idea['id'], []),
-                         **({'combination_review': json.loads(idea['review_json'])} if idea['review_json'] else {}))
-                     for idea in connection.execute('SELECT * FROM ideas WHERE board_id=? ORDER BY sort_order', (key,))]
-            positions = {position['node_id']: dict(x=position['x'], y=position['y'])
-                         for position in connection.execute('SELECT * FROM positions WHERE board_id=?', (key,))}
-            document = BoardDocument.model_validate(dict(format=row['format'], schema_version=row['schema_version'],
-                                                         topic=row['topic'], ideas=ideas, positions=positions))
-            return dict(**self.metadata(row, len(ideas)), document=document)
+            document = self.read_document(connection, row)
+            return dict(**self.metadata(row, len(document.ideas)), document=document)
+
+    @staticmethod
+    def read_document(connection, row):
+        parents = {}
+        for edge in connection.execute('SELECT * FROM edges WHERE board_id=? ORDER BY child_id, sort_order', (row['id'],)):
+            parents.setdefault(edge['child_id'], []).append(edge['parent_id'])
+        ideas = [dict(id=idea['id'], title=idea['title'], description=idea['description'],
+                     tags=json.loads(idea['tags_json']), parent_ids=parents.get(idea['id'], []),
+                     **({'combination_review': json.loads(idea['review_json'])} if idea['review_json'] else {}))
+                 for idea in connection.execute('SELECT * FROM ideas WHERE board_id=? ORDER BY sort_order', (row['id'],))]
+        positions = {position['node_id']: dict(x=position['x'], y=position['y'])
+                     for position in connection.execute('SELECT * FROM positions WHERE board_id=?', (row['id'],))}
+        document = BoardDocument.model_validate(dict(format=row['format'], schema_version=row['schema_version'],
+                                                     topic=row['topic'], ideas=ideas, positions=positions))
+        return document
 
     def delete(self, key, expected_revision):
         with self.connection(write=True) as connection:

@@ -24,7 +24,7 @@ axios.defaults.adapter = async (config) => {
   }
   const query = new URLSearchParams(config.params).toString()
   const result = JSON.parse(execFileSync(process.env.PYTHON || 'python', ['-X', 'utf8', bridge], {
-    input: JSON.stringify({ method: config.method, url: config.url + (query ? `?${query}` : ''), body: config.data ? JSON.parse(config.data) : undefined }),
+    input: JSON.stringify({ headers: config.headers.get('X-Client-Board-ID') ? { 'X-Client-Board-ID': config.headers.get('X-Client-Board-ID') } : {}, method: config.method, url: config.url + (query ? `?${query}` : ''), body: config.data ? JSON.parse(config.data) : undefined }),
     encoding: 'utf8',
   }))
   const response = { ...result, statusText: '', headers: {}, config }
@@ -98,6 +98,26 @@ try {
   releaseList({ items: [{ id: 'stale', revision: 1 }], total: 99 })
   await oldList
   assert.equal(reloaded.getState().databaseTotal, 0)
+  const { createBoardAutosaver } = await server.ssrLoadModule('/src/services/boardAutosave.js')
+  const autosaver = createBoardAutosaver(reloaded, { delay: 10000 })
+  try {
+    reloaded.getState().newBoard()
+    assert.equal(reloaded.getState().activeBoardId, null)
+    await reloaded.getState().generateIdeas({ keyword: '새 브레인스토밍 자동 저장', count: 2 })
+    const sessionId = reloaded.getState().activeBoardId
+    await autosaver.flush(sessionId)
+    const savedSession = reloaded.getState().history.find((entry) => entry.id === sessionId)
+    assert.ok(savedSession.serverId)
+    assert.equal(savedSession.savedLocalRevision, savedSession.localRevision)
+    const cardId = reloaded.getState().ideas[0].id
+    reloaded.getState().moveCard(cardId, { x: 360, y: 240 })
+    reloaded.getState().newBoard()
+    await autosaver.flush(sessionId)
+    assert.equal(reloaded.getState().activeBoardId, null)
+    await reloaded.getState().openDatabaseBoard(savedSession.serverId)
+    assert.equal(reloaded.getState().activeBoardId, sessionId)
+    assert.deepEqual(reloaded.getState().positions[cardId], { x: 360, y: 240 })
+  } finally { autosaver.dispose() }
   console.log('PASS: 실제 SQLite 생성·수정·새로고침·복원·삭제, 부모·위치 보존, 오래된 수정/삭제 거절, 실패 시 작업 유지, 늦은 목록 무시')
 } finally {
   delete globalThis.window
