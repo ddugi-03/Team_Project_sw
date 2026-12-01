@@ -1120,3 +1120,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .card-dialog-buttons .card-delete-confirm { background:#b33c34; color:#fff; border-color:#b33c34; }
 .card-dialog-buttons button:disabled { opacity:.45; cursor:not-allowed; }
 .card-dialog-error { color:#a32b24; font-size:13px; }
+
+.comparison-feedback { margin-top:20px; padding-top:18px; border-top:1px solid #d7d9ce; }
+.comparison-feedback form>label>span { font-size:14px; font-weight:650; color:#41483b; }
+.comparison-feedback form { margin-bottom:0; }

@@ -45,9 +45,10 @@ export default function IdeaComparison({ idea, existing, style, onClose, onLocat
         <button type="button" className="comparison-close" aria-label="비교 패널 닫기" onClick={onClose}>×</button>
       </div>
       {Number.isFinite(score) && <p>의미 유사도 {score.toFixed(3)} · 유사 후보 표시 기준 {similarityThreshold}</p>}
-      <ComparisonCard label="새 아이디어" idea={idea} sharedTags={sharedTags} />
       <ComparisonCard label="기존 아이디어" idea={existing} sharedTags={sharedTags} />
-      {onRecombine && <form onSubmit={(event) => {
+      <button type="button" className="comparison-locate" onClick={onLocate}>기존 카드 위치 보기</button>
+      {onRecombine && <section className="comparison-feedback" aria-labelledby="idea-feedback-heading">
+        <form onSubmit={(event) => {
         event.preventDefault()
         if (!situation.trim() || busy) return
         if ([include, exclude].some((value) => terms(value).length > 10 || terms(value).some((term) => term.length > 80))) {
@@ -57,7 +58,7 @@ export default function IdeaComparison({ idea, existing, style, onClose, onLocat
         setError('')
         onRecombine({ overlap_point: `${existing.title}: ${existing.description}`.slice(0, 2000), new_situation: situation.trim(), must_include: terms(include), must_avoid: terms(exclude), avoid_ideas: [idea, existing].map(({ id, title, description, tags }) => ({ id, title, description, tags })) })
       }}>
-        <label>새로운 대상·사용 상황<textarea value={situation} maxLength={2000} onChange={(event) => setSituation(event.target.value)} disabled={busy} placeholder="예: 앱 대신 학교 시설 운영 방식으로 제안" /></label>
+        <label><span id="idea-feedback-heading">아이디어 피드백하기</span><textarea value={situation} maxLength={2000} onChange={(event) => setSituation(event.target.value)} disabled={busy} placeholder="예: 앱 대신 학교 시설 운영 방식으로 제안" /></label>
         <div className="comparison-term-fields">
           <label>필수 표현 <span>(선택)</span><input aria-label="필수 표현" value={include} maxLength={800} onChange={(event) => setInclude(event.target.value)} disabled={busy} placeholder="예: 학교, 충전 시설" /></label>
           <label>제외 표현 <span>(선택)</span><input aria-label="제외 표현" value={exclude} maxLength={800} onChange={(event) => setExclude(event.target.value)} disabled={busy} placeholder="예: 앱, 포인트" /></label>
@@ -65,8 +66,8 @@ export default function IdeaComparison({ idea, existing, style, onClose, onLocat
         <small className="comparison-term-hint">여러 표현은 쉼표로 구분해 주세요.</small>
         {error && <p role="alert">{error}</p>}
         <button type="submit" className="comparison-recombine" disabled={busy || !situation.trim()}>{busy ? '다시 조합 중…' : '다른 조건으로 다시 조합'}</button>
-      </form>}
-      <button type="button" className="comparison-locate" onClick={onLocate}>기존 카드 위치 보기</button>
+        </form>
+      </section>}
     </aside>
   )
 }
