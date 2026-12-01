@@ -16,6 +16,23 @@ def item(key, title=None, description='설명', parents=None):
 
 
 class OutputQualityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncated_long_duplicate_and_sentence_like_tags_retry(self):
+        for tags in [['자전거 활용 태양광 충전 시', '교육', '환경'], ['태양광 충전 시', '교육', '환경'],
+                     ['태양광', ' 태양광 ', '환경'], ['#환경', '교육', '에너지']]:
+            with self.subTest(tags=tags):
+                results, attempts = await self.invoke([
+                    {**item('bad', description='환경 교육을 제공합니다.'), 'tags': tags},
+                    {**item('good', description='환경 교육을 제공합니다.'), 'tags': ['태양광', '체험 수업', '환경 교육']},
+                ])
+                self.assertEqual(attempts, 2)
+                self.assertEqual(results[0].tags, ['태양광', '체험 수업', '환경 교육'])
+
+    async def test_valid_short_tags_containing_si_are_preserved(self):
+        tags = ['도시', '전시', '충전 시설']
+        results, attempts = await self.invoke([{**item('good', description='충전 시설을 제공합니다.'), 'tags': tags}])
+        self.assertEqual(attempts, 1)
+        self.assertEqual(results[0].tags, tags)
+
     async def test_dangling_explanation_retries_without_adding_a_period_to_the_fragment(self):
         good = '초등학생이 자전거와 태양광 패널로 전기를 만들어 보며 에너지 절약을 배우는 체험 수업을 제공합니다.'
         for ending in ['녹지 공간 확장을 촉진하는 방식을', '녹지 공간 확장을 촉진하는 방식을.', '에너지 절약을 배우면서', '태양광 패널을 설치하여', '수업을 제공합니다...']:

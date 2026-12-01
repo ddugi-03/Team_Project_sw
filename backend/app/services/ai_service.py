@@ -7,7 +7,7 @@ from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseExcep
 
 from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerException
 from app.core import ai_diagnostics as diag
-from app.services.output_quality import require_korean_output, require_elements, require_distinct_output, require_complete_descriptions
+from app.services.output_quality import require_korean_output, require_elements, require_distinct_output, require_complete_descriptions, require_short_tags
 from app.services.recombination_guard import require_recombination_conditions, require_condition_terms, excluded_terms
 
 
@@ -24,7 +24,7 @@ def demo_mode() -> bool:
 
 
 DEMO_SYSTEM_PROMPT = """한국어 아이디어를 JSON으로만 답하세요.
-각 아이디어는 title, description, tags 필드를 가집니다. tags는 관련 키워드 3개입니다.
+각 아이디어는 title, description, tags 필드를 가집니다. tags는 서로 다른 짧은 명사 3개(각 2~8자, 두 단어 이하)입니다. 긴 문장을 태그로 쓰거나 단어를 자르지 마세요.
 제목은 15자, 설명은 60~100자 내외의 완결된 한두 문장으로 쓰세요. 문장 중간에 끊지 말고 '합니다.'로 끝내세요.
 사용자의 조건을 우선하여 구체적인 제품·서비스·운영 방식을 제안하세요. 앱을 제외하라는 조건이면 앱을 제안하지 마세요. 전문용어 나열과 부연 설명은 쓰지 마세요."""
 
@@ -41,7 +41,7 @@ def demo_response_schema(count: int | None) -> dict:
                     "title": {"type": "string", "minLength": 1, "maxLength": 30},
                     "description": {"type": "string", "minLength": 1, "maxLength": 240},
                     "tags": {"type": "array", "minItems": 3, "maxItems": 3,
-                             "items": {"type": "string", "minLength": 1, "maxLength": 15}},
+                             "items": {"type": "string", "minLength": 1, "maxLength": 32}},
                 },
             },
         }},
@@ -57,6 +57,8 @@ COMMON_SYSTEM_PROMPT = """당신은 한국의 IT 및 비즈니스 아이디어 �
 2. 출력 형식: 인사말, 마크다운 코드 블록(```json 등), 부연 설명 없이 오직 중괄호({ })로 시작하고 끝나는 유효한 JSON만 출력하세요.
 3. 스키마 고정: 최상위 키는 반드시 "ideas" 배열이어야 하며, 배열 안의 각 객체는 반드시 "title", "description", "tags" 3개의 키만 가져야 합니다. (임의로 다른 키를 추가하거나 누락하지 마세요.)
 4. 태그 규칙: "tags"는 '#' 기호가 없는 핵심 한국어 명사 키워드 3개로 구성된 문자열 배열(["키워드1", "키워드2", "키워드3"])로 작성하세요."""
+
+COMMON_SYSTEM_PROMPT += '\n태그는 서로 다른 짧은 명사로 각각 2~8자, 두 단어 이하로 쓰세요. 설명 문장을 넣거나 단어를 자르지 마세요.'
 
 # Qwen2.5 최적화 파라미터
 OPTIMIZED_OPTIONS = {
@@ -128,6 +130,7 @@ async def _call_ollama(
                     items = parse_and_validate_ai_json(raw_response)
                     try:
                         require_korean_output(items)
+                        require_short_tags(items)
                         require_complete_descriptions(items)
                         require_elements(items, required_elements or [])
                         require_condition_terms(items, (condition_terms or {}).get('include'), (condition_terms or {}).get('exclude'))
@@ -144,6 +147,11 @@ async def _call_ollama(
                 nonlocal retry_feedback
                 items = parse_and_validate_ai_json(raw)
                 require_korean_output(items)
+                try:
+                    require_short_tags(items)
+                except AIResponseParseException as exc:
+                    retry_feedback = f'\n[태그 재시도] {exc.message}\n제목·설명과 필수 조건은 유지하고 태그를 짧은 핵심 명사로 작성하세요.\n'
+                    raise
                 try:
                     require_complete_descriptions(items)
                 except AIResponseParseException as exc:

@@ -29,7 +29,7 @@ function IdeaCard({ idea, index, onCompare, comparisonOpen, onEdit, onDelete }) 
         </span>
         <strong className="card-title">{idea.title}</strong>
         <span className="card-description">{idea.description}</span>
-        <span className="tags">{idea.tags.map((tag) => <span key={tag}>{tag}</span>)}</span>
+        <span className="tags">{idea.tags.map((tag, tagIndex) => <span key={`${tagIndex}:${tag}`} title={tag}>{tag}</span>)}</span>
       </button>
       <div className="card-actions" aria-label={`${idea.title} 관리`}>
         <button type="button" aria-label={`${idea.title} 편집`} disabled={busy} onClick={onEdit}>편집</button>
