@@ -21,7 +21,7 @@ export function createBoardAutosaver(store, { delay = 600, save = requestSaveBoa
   const persist = async (id) => {
     if (stopped || running.has(id)) return
     let snapshot = boardAt(id)
-    if (!snapshot?.ideas.length || !boardIsDirty(snapshot) || snapshot.syncConflict) return
+    if (!snapshot || (!snapshot.ideas.length && !snapshot.serverId) || !boardIsDirty(snapshot) || snapshot.syncConflict) return
     if (store.getState().isDatabaseBusy) { schedule(id, 250); return }
     if (!snapshot.serverId && !snapshot.pendingServerId) {
       update(id, (board) => ({ ...board, pendingServerId: crypto.randomUUID() }))

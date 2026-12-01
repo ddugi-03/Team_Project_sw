@@ -4,6 +4,7 @@ import { downloadBoardFile, readBoardFile } from '../utils/boardFile'
 import { requestSavedBoards, requestSavedBoard, requestSaveBoard, requestDeleteBoard } from '../services/api'
 import { toBoardDocument, fromBoardDocument, checkSavedMetadata } from '../utils/boardDocument'
 import { restoreTopicHistory } from '../utils/topicHistory'
+import { affectedCardIds, cleanCardEdit } from '../utils/cardEditing'
 
 const historyKey = 'idea-note:topic-history:v1'
 
@@ -196,6 +197,34 @@ export const useIdeaStore = create((set, get) => ({
     return updateBoard(state, { positions: { ...state.positions, [id]: next } })
   }),
   resetPositions: () => set((state) => isEditingLocked(state) ? state : updateBoard(state, { positions: {} })),
+  updateIdea: (id, changes, boardId) => {
+    const state = get()
+    if (isEditingLocked(state) || state.activeBoardId === null || state.activeBoardId !== boardId || !state.ideas.some((idea) => idea.id === id)) return false
+    const cleaned = cleanCardEdit(changes)
+    const original = state.ideas.find((idea) => idea.id === id)
+    if (original.title === cleaned.title && original.description === cleaned.description && JSON.stringify(original.tags) === JSON.stringify(cleaned.tags)) return true
+    const affected = affectedCardIds(state.ideas, id)
+    const ideas = state.ideas.map((idea) => {
+      if (!affected.has(idea.id)) return idea
+      const updated = { ...idea, ...(idea.id === id ? cleaned : {}) }
+      delete updated.combination_review
+      return updated
+    })
+    set({ ...updateBoard(state, { ideas }), notice: { type: 'success', text: '카드를 수정했습니다.' } })
+    return true
+  },
+  deleteIdea: (id, boardId, confirmedIds) => {
+    const state = get()
+    if (isEditingLocked(state) || state.activeBoardId === null || state.activeBoardId !== boardId) return false
+    const affected = affectedCardIds(state.ideas, id)
+    // Never delete cards that were not in the confirmation preview.
+    if (!affected.size || !Array.isArray(confirmedIds) || confirmedIds.length !== affected.size || new Set(confirmedIds).size !== affected.size || confirmedIds.some((key) => !affected.has(key))) return false
+    const ideas = state.ideas.filter((idea) => !affected.has(idea.id))
+    const positions = Object.fromEntries(Object.entries(state.positions).filter(([key]) => !affected.has(key)))
+    set({ ...updateBoard(state, { ideas, positions }), selectedIds: state.selectedIds.filter((key) => !affected.has(key)),
+      notice: { type: 'success', text: `${affected.size}개의 카드를 삭제했습니다.` } })
+    return true
+  },
   toggleIdea: (id) => set((state) => {
     if (isEditingLocked(state)) return state
     if (state.selectedIds.includes(id)) {

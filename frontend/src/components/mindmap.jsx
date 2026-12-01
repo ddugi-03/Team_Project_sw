@@ -3,6 +3,8 @@ import IdeaCard from './ideacard'
 import IdeaComparison from './ideacomparison'
 import SourceReview from './sourcereview'
 import CardDragHandle from './carddraghandle'
+import CardDialog from './carddialog'
+import { affectedCardIds } from '../utils/cardEditing'
 import BoardDesign from './boarddesign'
 import { useBoardDesign } from '../hooks/useBoardDesign'
 import { isEditingLocked, useIdeaStore } from '../store/useideastore'
@@ -13,6 +15,10 @@ import { useIdeaSimilarity } from '../hooks/useIdeaSimilarity'
 const baseScale = 0.7
 
 function MindMap() {
+  const activeBoardId = useIdeaStore((state) => state.activeBoardId)
+  const updateIdea = useIdeaStore((state) => state.updateIdea)
+  const deleteIdea = useIdeaStore((state) => state.deleteIdea)
+  const [cardAction, setCardAction] = useState(null)
   const [design, setDesign] = useBoardDesign()
   const hasBoard = useIdeaStore((state) => state.activeBoardId !== null)
   const ideas = useIdeaStore((state) => state.ideas)
@@ -47,12 +53,26 @@ function MindMap() {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const pendingScroll = useRef(null)
   const previousIdeas = useRef(null)
+  const previousBoard = useRef(null)
   const { nodes, center, contentBounds, boardWidth, boardHeight } = useMemo(
     () => layoutIdeas(ideas, positions),
     [ideas, positions],
   )
   const { centerX, centerY, width: contentWidth, height: contentHeight } = contentBounds
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
+  const actionIdea = cardAction?.boardId === activeBoardId ? byId.get(cardAction.id) : null
+  const affectedIds = actionIdea ? affectedCardIds(ideas, actionIdea.id) : new Set()
+  const affectedCards = actionIdea ? ideas.filter((idea) => affectedIds.has(idea.id)) : []
+  const openCardAction = (mode, id) => {
+    setComparisonId(null)
+    setLocatedId(null)
+    setSourceReviewId(null)
+    setCardAction({ mode, id, boardId: activeBoardId })
+  }
+  const closeCardAction = () => {
+    setCardAction(null)
+    viewport.current?.focus({ preventScroll: true })
+  }
   const {
     isChecking: isCheckingSimilarity,
     failed: similarityFailed,
@@ -136,6 +156,12 @@ function MindMap() {
     if (isGenerating || !hasBoard || ideas === previousIdeas.current || !viewportSize.width) return
     const board = viewport.current
     const last = ideas.at(-1)
+    const sameBoard = previousBoard.current === activeBoardId
+    previousBoard.current = activeBoardId
+    if (sameBoard && previousIdeas.current && !ideas.some((idea) => !previousIdeas.current.some((old) => old.id === idea.id))) {
+      previousIdeas.current = ideas
+      return
+    }
     const element = Array.from(board.querySelectorAll('[data-idea-id]')).find((node) => node.dataset.ideaId === last?.id)
     if (previousIdeas.current && last?.parentIds && element) {
       board.scrollTo({
@@ -151,7 +177,7 @@ function MindMap() {
       })
     }
     previousIdeas.current = ideas
-  }, [centerX, centerY, hasBoard, ideas, isGenerating, scale, viewportSize.width])
+  }, [activeBoardId, centerX, centerY, hasBoard, ideas, isGenerating, scale, viewportSize.width])
 
   const canCombine = selectedIds.length >= 2 && !busy
 
@@ -260,6 +286,8 @@ function MindMap() {
                   idea={idea}
                   index={index}
                   comparisonOpen={comparisonOpen && comparisonId === idea.id}
+                  onEdit={() => openCardAction('edit', idea.id)}
+                  onDelete={() => openCardAction('delete', idea.id)}
                   onCompare={comparisons.has(idea.id) ? (event) => {
                     comparisonTrigger.current = event.currentTarget
                     setLocatedId(null)
@@ -309,6 +337,11 @@ function MindMap() {
           </button>
         </div>
       </form>
+      {actionIdea && <CardDialog key={`${cardAction.boardId}:${cardAction.mode}:${cardAction.id}`}
+        mode={cardAction.mode} idea={actionIdea} affected={affectedCards} busy={busy} onClose={closeCardAction}
+        onSave={(changes) => updateIdea(actionIdea.id, changes, cardAction.boardId)}
+        onDelete={(ids) => deleteIdea(actionIdea.id, cardAction.boardId, ids)}
+      />}
       {sourceReviewIdea && reviewParents.length >= 2 && reviewParents.every(Boolean) && <SourceReview
         key={sourceReviewIdea.id} idea={sourceReviewIdea} sources={reviewParents} busy={busy}
         onClose={() => setSourceReviewId(null)}
@@ -319,3 +352,4 @@ function MindMap() {
 }
 
 export default MindMap
+
