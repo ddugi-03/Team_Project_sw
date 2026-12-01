@@ -7,7 +7,7 @@ from app.core.exceptions import parse_and_validate_ai_json, AIResponseParseExcep
 
 from app.core.ai_retry import retry_ai, AITimeoutException, AIModelServerException
 from app.core import ai_diagnostics as diag
-from app.services.output_quality import require_korean_output, require_elements, require_distinct_output
+from app.services.output_quality import require_korean_output, require_elements, require_distinct_output, require_complete_descriptions
 from app.services.recombination_guard import require_recombination_conditions, require_condition_terms, excluded_terms
 
 
@@ -25,7 +25,7 @@ def demo_mode() -> bool:
 
 DEMO_SYSTEM_PROMPT = """한국어 아이디어를 JSON으로만 답하세요.
 각 아이디어는 title, description, tags 필드를 가집니다. tags는 관련 키워드 3개입니다.
-제목은 15자, 설명은 30자 내외의 완결된 한 문장으로 쓰세요. 설명은 '합니다'로 끝내세요.
+제목은 15자, 설명은 60~100자 내외의 완결된 한두 문장으로 쓰세요. 문장 중간에 끊지 말고 '합니다.'로 끝내세요.
 사용자의 조건을 우선하여 구체적인 제품·서비스·운영 방식을 제안하세요. 앱을 제외하라는 조건이면 앱을 제안하지 마세요. 전문용어 나열과 부연 설명은 쓰지 마세요."""
 
 
@@ -39,7 +39,7 @@ def demo_response_schema(count: int | None) -> dict:
                 "additionalProperties": False,
                 "properties": {
                     "title": {"type": "string", "minLength": 1, "maxLength": 30},
-                    "description": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "description": {"type": "string", "minLength": 1, "maxLength": 240},
                     "tags": {"type": "array", "minItems": 3, "maxItems": 3,
                              "items": {"type": "string", "minLength": 1, "maxLength": 15}},
                 },
@@ -89,6 +89,7 @@ async def _call_ollama(
         generation_settings["think"] = False
     
     request_options = dict(OPTIMIZED_OPTIONS)
+    request_options['num_predict'] = max(request_options['num_predict'], min(4096, (expected_count or 3) * 320))
     if temperature is not None:
         request_options["temperature"] = temperature
     if recombination_condition:
@@ -116,6 +117,10 @@ async def _call_ollama(
                 diag.record_response(data)
                 if not isinstance(data, dict):
                     raise AIResponseParseException("Ollama 응답이 객체가 아닙니다.")
+                if data.get('done_reason') == 'length':
+                    request_options['num_predict'] = min(4096, request_options['num_predict'] + 400)
+                    retry_feedback = '\n[재시도] 직전 응답이 출력 한도에 도달했습니다. 개수와 필수 조건은 유지하고 설명을 짧은 완결 문장으로 다시 작성하세요.\n'
+                    raise AIResponseParseException('AI 출력 한도에 도달하여 미완성일 수 있는 결과를 추가하지 않았습니다.')
                 raw_response = data.get("response")
                 if not isinstance(raw_response, str):
                     raise AIResponseParseException("Ollama 응답의 response 필드가 문자열이 아닙니다.")
@@ -123,6 +128,7 @@ async def _call_ollama(
                     items = parse_and_validate_ai_json(raw_response)
                     try:
                         require_korean_output(items)
+                        require_complete_descriptions(items)
                         require_elements(items, required_elements or [])
                         require_condition_terms(items, (condition_terms or {}).get('include'), (condition_terms or {}).get('exclude'))
                         require_distinct_output(items, avoid_ideas or [])
@@ -138,6 +144,11 @@ async def _call_ollama(
                 nonlocal retry_feedback
                 items = parse_and_validate_ai_json(raw)
                 require_korean_output(items)
+                try:
+                    require_complete_descriptions(items)
+                except AIResponseParseException as exc:
+                    retry_feedback = f'\n[재시도] {exc.message}\n개수와 필수 조건을 유지하고 설명은 100자 내외로 간결하게 마무리하세요.\n'
+                    raise
                 require_elements(items, required_elements or [])
                 require_condition_terms(items, (condition_terms or {}).get('include'), (condition_terms or {}).get('exclude'))
                 if avoid_ideas:

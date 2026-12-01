@@ -16,6 +16,29 @@ def item(key, title=None, description='설명', parents=None):
 
 
 class OutputQualityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dangling_explanation_retries_without_adding_a_period_to_the_fragment(self):
+        good = '초등학생이 자전거와 태양광 패널로 전기를 만들어 보며 에너지 절약을 배우는 체험 수업을 제공합니다.'
+        for ending in ['녹지 공간 확장을 촉진하는 방식을', '녹지 공간 확장을 촉진하는 방식을.', '에너지 절약을 배우면서', '태양광 패널을 설치하여', '수업을 제공합니다...']:
+            with self.subTest(ending=ending):
+                results, attempts = await self.invoke([item('bad', description=ending), item('good', description=good)])
+                self.assertEqual(attempts, 2)
+                self.assertEqual(results[0].description, good)
+
+    async def test_repeated_incomplete_descriptions_stop_in_existing_retry_budget(self):
+        with self.assertRaises(AIResponseParseException):
+            await self.invoke([item('bad', description='체험 수업을 진행하는 방식을')] * 3)
+
+    async def test_valid_json_still_retries_when_upstream_reports_length_limit(self):
+        raw = json.dumps({'ideas': [item('good', description='에너지 절약을 배우는 수업을 제공합니다.')]})
+        fake = AsyncMock()
+        fake.__aenter__.return_value = fake
+        fake.generate.side_effect = [{'response': raw, 'done_reason': 'length'}, {'response': raw, 'done_reason': 'stop'}]
+        with patch.object(ai_service, 'OllamaClient', return_value=fake), patch('app.core.ai_retry.asyncio.sleep', new_callable=AsyncMock):
+            results = await ai_service._call_ollama('system', 'prompt', 'test', expected_count=1)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(fake.generate.await_count, 2)
+        self.assertIn('출력 한도', fake.generate.call_args_list[1].kwargs['prompt'])
+
     def test_explicit_terms_override_an_optimistic_model_judgement(self):
         bad = IdeaItem(**item('bad', description='앱에서 자전거 이용량과 태양광 발전량을 보여줍니다.'))
         good = IdeaItem(**item('good', description='학교 자전거 거치대에 태양광 충전 시설을 설치합니다.'))
