@@ -573,8 +573,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .map-viewport {
   height:clamp(480px,84vh,960px);
-  scrollbar-width:thin;
-  scrollbar-color:#c9c9c5 #f6f6f4;
+  scrollbar-width:none;
+  cursor:grab;
+  touch-action:none;
   background:#fdfdfc;
   border:9px solid #e1e1de;
   border-radius:2px;
@@ -1059,3 +1060,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .autosave-status { margin-left: 20px; color: #777; font-size: 12px; }
 .autosave-status button { margin-left: 8px; font: inherit; }
 @media (width <= 700px) { .conversation-sidebar { max-height: 230px; min-height: 0; } .new-brainstorm { padding: 24px; } }
+
+.map-viewport::-webkit-scrollbar { display:none; }
+.map-viewport.is-panning { cursor:grabbing; user-select:none; }
