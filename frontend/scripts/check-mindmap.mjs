@@ -165,14 +165,17 @@ try {
   assert.match(comparisonMarkup, /aria-label="공유 시간표 결합 대상 선택"/)
   const { default: IdeaComparison } = await server.ssrLoadModule('/src/components/ideacomparison.jsx')
   const panelMarkup = renderToString(createElement(IdeaComparison, { idea: combined, existing }))
-  for (const label of ['새 아이디어', '기존 아이디어', '기존 카드 위치 보기']) {
+  for (const label of ['기존 아이디어', '기존 카드 위치 보기']) {
     assert.ok(panelMarkup.includes(label))
   }
   assert.doesNotMatch(panelMarkup, /공통점|차이점/)
   const highlightedTags = [...panelMarkup.matchAll(/class="shared-comparison-tag">([^<]+)</g)].map((match) => match[1])
-  assert.deepEqual(highlightedTags, ['시간표', '공유', '시간표', '공유'])
-  assert.match(panelMarkup, /<span>투표<\/span>/)
-  console.log('PASS: 유사 카드 표시, 결합 선택 버튼 분리, 두 비교 카드의 공통 태그 강조')
+  assert.deepEqual(highlightedTags, ['시간표', '공유'])
+  assert.doesNotMatch(panelMarkup, /새 아이디어/)
+  const feedbackMarkup = renderToString(createElement(IdeaComparison, { idea: combined, existing, onRecombine: () => {} }))
+  assert.match(feedbackMarkup, /아이디어 피드백하기/)
+  assert.ok(feedbackMarkup.indexOf('기존 카드 위치 보기') < feedbackMarkup.indexOf('아이디어 피드백하기'))
+  console.log('PASS: 유사 카드 표시, 결합 선택 버튼 분리, 기존 카드 공통 태그 강조, 비교·피드백 영역 분리')
 
   const longIdea = {
     ...combined,
@@ -180,7 +183,7 @@ try {
     description: '긴 설명 내용입니다. '.repeat(300),
     tags: Array.from({ length: 50 }, (_, index) => `태그 ${index} ${'가'.repeat(90)}`),
   }
-  const longPanel = renderToString(createElement(IdeaComparison, { idea: longIdea, existing }))
+  const longPanel = renderToString(createElement(IdeaComparison, { idea: combined, existing: longIdea }))
   assert.ok(longPanel.includes(longIdea.title) && longPanel.includes(longIdea.description))
   assert.ok(longPanel.includes(longIdea.tags.at(-1)))
 

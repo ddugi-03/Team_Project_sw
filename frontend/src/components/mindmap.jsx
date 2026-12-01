@@ -90,18 +90,20 @@ function MindMap() {
   const canvasLeft = viewportSize.width / 2
   const canvasTop = viewportSize.height / 2
   const comparisonStyle = comparisonOpen ? {
-    left: canvasLeft + (newIdea.x + cardWidth) * scale + 12,
+    left: canvasLeft + (newIdea.x + cardWidth) * scale + 12 * zoom,
     top: canvasTop + newIdea.y * scale,
     width: Math.min(290, Math.max(0, viewportSize.width - 24)),
     maxHeight: Math.min(480, Math.max(0, viewportSize.height - 24)),
+    transform: `scale(${zoom})`,
+    transformOrigin: 'top left',
   } : null
   const areaWidth = Math.max(
     boardWidth * scale + viewportSize.width,
-    comparisonStyle ? comparisonStyle.left + comparisonStyle.width + 12 : 0,
+    comparisonStyle ? comparisonStyle.left + comparisonStyle.width * zoom + 12 : 0,
   )
   const areaHeight = Math.max(
     boardHeight * scale + viewportSize.height,
-    comparisonStyle ? comparisonStyle.top + comparisonStyle.maxHeight + 12 : 0,
+    comparisonStyle ? comparisonStyle.top + comparisonStyle.maxHeight * zoom + 12 : 0,
   )
   const edges = useMemo(() => nodes.flatMap((node) => (node.parentIds || ['topic']).flatMap((id) => {
     const source = id === 'topic' ? center : byId.get(id)
