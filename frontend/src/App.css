@@ -848,14 +848,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .tags span {
   color:#6b6b65;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  white-space:normal;
+  overflow-wrap:anywhere;
   border:1px solid #d9d9d2;
   border-radius:2px;
   max-width:100%;
   padding:3px 5px;
   font-size:9px;
-  overflow:hidden;
+  overflow:visible;
 }
 
 .map-toolbar {
