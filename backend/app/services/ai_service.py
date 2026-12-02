@@ -105,7 +105,9 @@ async def _call_ollama(
     status, error_code = 500, "INTERNAL_ERROR"
     retry_feedback = ""
     try:
-        async with OllamaClient(timeout=60.0) as client:
+        # Conditional recombination performs generation AND a second review call.
+        # Keep its HTTP/attempt budgets below the frontend's 240-second deadline.
+        async with OllamaClient(timeout=120.0 if recombination_condition else 60.0) as client:
             async def request_ai_text() -> str:
                 nonlocal retry_feedback
                 try:
@@ -171,7 +173,9 @@ async def _call_ollama(
                 if expected_count is not None and len(items) != expected_count:
                     raise AIResponseParseException("요청한 아이디어 개수와 응답 개수가 다릅니다.")
                 return items
-            ideas = await retry_ai(request_ai_text, validate, **({'call_timeout': 120.0} if recombination_condition else {}))
+            ideas = await retry_ai(request_ai_text, validate, **(
+                {'call_timeout': 220.0, 'total_timeout': 225.0}
+                if recombination_condition else {}))
 
         status, error_code = 200, None
         return ideas
