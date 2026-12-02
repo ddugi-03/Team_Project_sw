@@ -81,10 +81,10 @@ class APIIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["model"], "qwen2.5:7b")
         self.assertFalse(payload["stream"])
         self.assertEqual(payload["system"], ai_service.COMMON_SYSTEM_PROMPT)
-        self.assertEqual(payload["format"], "json")
+        self.assertEqual(payload["format"], ai_service.demo_response_schema(len(self.ideas)))
         self.assertEqual(payload["options"], {
             "temperature": temperature, "top_p": 0.9, "repeat_penalty": 1.1,
-            "num_ctx": 1024, "num_predict": 800,
+            "num_ctx": 4096, "num_predict": 800,
         })
         self.client_factory.assert_called_once_with(timeout=60.0)
         return payload

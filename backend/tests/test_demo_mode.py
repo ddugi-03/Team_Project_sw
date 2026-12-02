@@ -10,6 +10,27 @@ from main import create_app
 
 
 class DemoModeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_normal_qwen3_combination_uses_schema_and_disables_thinking(self):
+        requests = []
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"response": json.dumps({"ideas": [
+                {"title": "태양광 급수", "description": "태양광 전기로 정원에 필요한 물을 공급합니다.", "tags": ["태양광", "정원", "급수"]}
+            ]})})
+        from app.services.ai_service import combine_ideas_service
+        from app.schemas.idea import IdeaItem
+        with patch.dict(os.environ, {"OLLAMA_DEMO_MODE": "false", "OLLAMA_MODEL": "qwen3:1.7b"}):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as upstream:
+                with patch("app.services.ai_service.OllamaClient", side_effect=partial(OllamaClient, http_client=upstream)):
+                    result = await combine_ideas_service([
+                        IdeaItem(id="a", title="녹지", description="정원에 물을 공급합니다."),
+                        IdeaItem(id="b", title="발전", description="태양광으로 전기를 생산합니다.")], count=1)
+        self.assertEqual(result[0].parent_ids, ["a", "b"])
+        self.assertEqual(len(requests), 1)
+        self.assertIs(requests[0]["think"], False)
+        self.assertEqual(requests[0]["options"]["num_ctx"], 4096)
+        self.assertEqual(requests[0]["format"]["properties"]["ideas"]["minItems"], 1)
+
     async def test_demo_generates_three_and_combines_one_without_thinking(self):
         requests = []
         def handler(request):
