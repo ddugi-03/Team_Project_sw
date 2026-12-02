@@ -65,7 +65,7 @@ OPTIMIZED_OPTIONS = {
     "temperature": 0.7,
     "top_p": 0.9,
     "repeat_penalty": 1.1,
-    "num_ctx": 1024,
+    "num_ctx": 4096,
     "num_predict": 800,
 }
 
@@ -98,6 +98,9 @@ async def _call_ollama(
         request_options['num_ctx'] = 4096
 
     model = os.getenv("OLLAMA_MODEL", "qwen3:1.7b" if demo_mode() else MODEL_NAME)
+    # Qwen3's reasoning can exhaust the answer budget in normal mode as well.
+    if model.rsplit('/', 1)[-1].split(':', 1)[0] == 'qwen3':
+        generation_settings['think'] = False
     token = diag.begin("generation" if task_name.startswith("아이디어 생성") else "combination", model, demo_mode(), expected_count)
     status, error_code = 500, "INTERNAL_ERROR"
     retry_feedback = ""
@@ -110,7 +113,7 @@ async def _call_ollama(
                         model=model,
                         prompt=user_prompt + retry_feedback,
                         system=system_prompt,
-                        format=demo_response_schema(expected_count) if demo_mode() else "json",
+                        format=demo_response_schema(expected_count),
                         options=request_options,
                         **generation_settings,
                     )
