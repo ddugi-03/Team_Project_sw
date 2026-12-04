@@ -1,0 +1,20 @@
+[
+  {
+    "name": "코디 추천·세탁 주기 원본 반영",
+    "selected_ideas": [
+      {"id":"outfit","title":"내 옷장 기반 코디 추천","description":"보유한 옷을 활용해 날씨에 맞는 코디를 추천합니다.","tags":["코디"]},
+      {"id":"laundry","title":"의류 관리·세탁 주기 알림","description":"옷별 세탁 주기를 관리하고 세탁할 시점을 알려줍니다.","tags":["세탁"]}
+    ],
+    "required_elements":{"outfit":["코디 추천"],"laundry":["세탁 주기"]},
+    "reference":{"id":"old-laundry","title":"날씨별 세탁 주기 안내 앱","description":"오늘 날씨와 보유 옷 사진을 분석해 적절한 세탁 주기를 제안합니다.","tags":["세탁"],"parent_ids":["outfit","laundry"]}
+  },
+  {
+    "name": "레시피·할인 상품 결합",
+    "selected_ideas": [
+      {"id":"recipe","title":"자취생 1인분 레시피 추천","description":"자취생이 한 끼를 만들 수 있는 1인분 레시피를 추천합니다.","tags":["레시피"]},
+      {"id":"discount","title":"편의점 할인·행사 상품 알림","description":"가까운 편의점의 할인 상품과 행사 기간을 알려줍니다.","tags":["할인"]}
+    ],
+    "required_elements":{"recipe":["1인분 레시피"],"discount":["할인 상품"]},
+    "reference":{"id":"old-discount","title":"편의점 할인 상품 알림","description":"근처 편의점의 할인 상품과 행사 기간을 안내합니다.","tags":["할인"],"parent_ids":["recipe","discount"]}
+  }
+]
